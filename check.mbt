@@ -329,11 +329,40 @@ pub fn review_result(
   schema_path~ : String,
   migration_path~ : String,
 ) -> ReviewResult raise ScanError {
-  let findings = collect_findings(
+  let findings = analyze_sql(schema, migration, schema_path, migration_path)
+  { markdown: render_report(findings), has_findings: !findings.is_empty(), }
+}
+
+///|
+/// A JSON report and whether it contains items requiring human review.
+pub struct JsonReviewResult {
+  report : Json
+  has_findings : Bool
+}
+
+///|
+/// Review SQL and return the versioned machine-readable report.
+pub fn review_json_result(
+  schema : String,
+  migration : String,
+  schema_path~ : String,
+  migration_path~ : String,
+) -> JsonReviewResult raise ScanError {
+  let findings = analyze_sql(schema, migration, schema_path, migration_path)
+  { report: render_json_report(findings), has_findings: !findings.is_empty(), }
+}
+
+///|
+fn analyze_sql(
+  schema : String,
+  migration : String,
+  schema_path : String,
+  migration_path : String,
+) -> Array[Finding] raise ScanError {
+  collect_findings(
     scan(schema, schema_path),
     scan(migration, migration_path),
     schema_path,
     migration_path,
   )
-  { markdown: render_report(findings), has_findings: !findings.is_empty(), }
 }

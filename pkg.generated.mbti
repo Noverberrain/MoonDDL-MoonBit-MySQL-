@@ -1,8 +1,14 @@
 // Generated using `moon info`, DON'T EDIT IT
 package "Noverberrain/moon-ddl"
 
+import {
+  "moonbitlang/core/json",
+}
+
 // Values
 pub fn review(String, String, schema_path~ : String, migration_path~ : String) -> String raise ScanError
+
+pub fn review_json_result(String, String, schema_path~ : String, migration_path~ : String) -> JsonReviewResult raise ScanError
 
 pub fn review_result(String, String, schema_path~ : String, migration_path~ : String) -> ReviewResult raise ScanError
 
@@ -12,6 +18,11 @@ pub(all) suberror ScanError {
 }
 
 // Types and methods
+pub struct JsonReviewResult {
+  report : @json.Json
+  has_findings : Bool
+}
+
 pub struct ReviewResult {
   markdown : String
   has_findings : Bool

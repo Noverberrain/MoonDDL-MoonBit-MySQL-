@@ -66,5 +66,52 @@ class CliIntegration(unittest.TestCase):
             self.assertTrue(result.stderr)
 
 
+    def test_json_report_exposes_findings_and_preserves_gate(self):
+        result = self.check_sql(
+            "-- first check\nALTER TABLE orders ADD UNIQUE (payment_no);\n"
+            "ALTER TABLE orders ADD INDEX (payment_no);",
+            "--format", "json", "--fail-on-findings",
+        )
+        self.assertEqual(result.returncode, 1)
+        self.assertEqual(result.stderr, "")
+        report = json.loads(result.stdout)
+        self.assertEqual(report["schema_version"], 1)
+        self.assertEqual(report["summary"], {"needs_review": 1, "unanalyzed": 1})
+        review, unanalyzed = report["findings"]
+        self.assertEqual(review["status"], "needs_review")
+        self.assertEqual(Path(review["path"]).name, "migration.sql")
+        self.assertEqual(review["line"], 2)
+        self.assertIn("orders.payment_no", review["message"])
+        self.assertIn("WHERE `payment_no` IS NOT NULL\n", review["query"])
+        self.assertEqual(unanalyzed["status"], "unanalyzed")
+        self.assertEqual(unanalyzed["line"], 3)
+        self.assertIsNone(unanalyzed["query"])
+
+    def test_json_empty_report_and_scan_error(self):
+        result = self.check_sql(
+            "ALTER TABLE orders MODIFY id BIGINT NOT NULL;",
+            "--format", "json", "--fail-on-findings",
+        )
+        self.assertEqual(result.returncode, 0)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["summary"], {"needs_review": 0, "unanalyzed": 0})
+        self.assertEqual(report["findings"], [])
+        invalid = self.check_sql("ALTER TABLE orders ADD UNIQUE (", "--format", "json")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(invalid.stdout, "")
+        self.assertTrue(invalid.stderr)
+
+    def test_default_and_explicit_markdown_match(self):
+        args = ("check", "--schema", SCHEMA, "--migration", MIGRATION)
+        default = self.run_cli(*args)
+        explicit = self.run_cli(*args, "--format", "markdown")
+        self.assertEqual(explicit.returncode, 0)
+        self.assertEqual(default.stdout, explicit.stdout)
+        for options in (("--format", "yaml"), ("--format",), ("--format", "json", "--format", "markdown")):
+            result = self.run_cli(*args, *options)
+            self.assertEqual(result.returncode, 2)
+            self.assertEqual(result.stdout, "")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

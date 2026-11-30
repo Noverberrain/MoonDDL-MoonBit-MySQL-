@@ -24,6 +24,16 @@ moon-ddl check --schema schema.sql --migration migration.sql --fail-on-findings 
 
 门禁根据静态报告判定是否需要人工复核。出现「待核查」时，可以运行报告中的 SQL 确认历史数据。
 
+## JSON 报告
+
+CI 和脚本可以通过 `--format json` 获取结构化报告。显式指定 `--format markdown` 可生成默认的 Markdown 报告。
+
+```sh
+moon-ddl check --schema schema.sql --migration migration.sql --format json > report.json
+```
+
+JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unanalyzed` 两个计数。`findings` 按发现顺序输出，每项包含 `status`、`path`、从 1 开始的 `line`、`message` 和 `query`。状态值为 `needs_review` 或 `unanalyzed`，无需运行查询时 `query` 为 `null`。没有发现项时 `findings` 是空数组。JSON 同样支持 `--fail-on-findings`。
+
 ## 支持范围
 
 首版面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，每条 `ALTER TABLE` 只支持一个变更子句。

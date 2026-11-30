@@ -1,12 +1,19 @@
 ///|
 fn usage() -> String {
-  "Usage: moon-ddl check --schema schema.sql --migration migration.sql [--fail-on-findings]"
+  "Usage: moon-ddl check --schema schema.sql --migration migration.sql [--format markdown|json] [--fail-on-findings]"
+}
+
+///|
+priv enum OutputFormat {
+  Markdown
+  JsonOutput
 }
 
 ///|
 priv struct CheckOptions {
   schema_path : String
   migration_path : String
+  format : OutputFormat
   fail_on_findings : Bool
 }
 
@@ -15,6 +22,7 @@ fn parse_check(args : ArrayView[String]) -> CheckOptions? {
   guard args.get(0) == Some("check") else { return None }
   let mut schema = None
   let mut migration = None
+  let mut format = None
   let mut fail_on_findings = false
   let mut index = 1
   while index < args.length() {
@@ -29,6 +37,14 @@ fn parse_check(args : ArrayView[String]) -> CheckOptions? {
         migration = Some(path)
         index += 2
       }
+      "--format" if format is None => {
+        format = match args.get(index + 1) {
+          Some("markdown") => Some(Markdown)
+          Some("json") => Some(JsonOutput)
+          _ => return None
+        }
+        index += 2
+      }
       "--fail-on-findings" if !fail_on_findings => {
         fail_on_findings = true
         index += 1
@@ -39,7 +55,12 @@ fn parse_check(args : ArrayView[String]) -> CheckOptions? {
   guard schema is Some(schema_path) && migration is Some(migration_path) else {
     return None
   }
-  Some({ schema_path, migration_path, fail_on_findings, })
+  Some({
+    schema_path,
+    migration_path,
+    format: format.unwrap_or(Markdown),
+    fail_on_findings,
+  })
 }
 
 ///|
@@ -52,7 +73,7 @@ fn run(args : ArrayView[String]) -> Int32 {
     eprintln(usage())
     return 2
   }
-  let { schema_path, migration_path, fail_on_findings, } = config
+  let { schema_path, migration_path, format, fail_on_findings, } = config
   let schema = read_sql(schema_path) catch {
     _ => {
       eprintln("MoonDDL: 无法读取 UTF-8 文件 \{schema_path}")
@@ -65,19 +86,35 @@ fn run(args : ArrayView[String]) -> Int32 {
       return 2
     }
   }
-  let report = @ddl.review_result(
-    schema,
-    migration,
-    schema_path~,
-    migration_path~,
-  ) catch {
+  let (output, has_findings) = try {
+    match format {
+      Markdown => {
+        let report = @ddl.review_result(
+          schema,
+          migration,
+          schema_path~,
+          migration_path~,
+        )
+        (report.markdown, report.has_findings)
+      }
+      JsonOutput => {
+        let report = @ddl.review_json_result(
+          schema,
+          migration,
+          schema_path~,
+          migration_path~,
+        )
+        (report.report.stringify(), report.has_findings)
+      }
+    }
+  } catch {
     @ddl.InvalidSql(path, line, message) => {
       eprintln("MoonDDL: \{path}:\{line}: \{message}")
       return 2
     }
   }
-  println(report.markdown.trim_end())
-  if fail_on_findings && report.has_findings {
+  println(output.trim_end())
+  if fail_on_findings && has_findings {
     1
   } else {
     0
