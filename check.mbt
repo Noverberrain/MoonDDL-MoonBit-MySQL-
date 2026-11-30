@@ -2,7 +2,8 @@
 priv enum Change {
   Unique(Array[String])
   Modify(String, Column)
-  Drop(String)
+  DropColumn(String)
+  DropTable
 }
 
 ///|
@@ -69,7 +70,7 @@ fn parse_change(tokens : ArrayView[Token]) -> Change? {
     let i = if keyword(tokens, 1, "COLUMN") { 2 } else { 1 }
     guard tokens.length() == i + 1 else { return None }
     guard identifier(tokens, i) is Some(column) else { return None }
-    return Some(Drop(column))
+    return Some(DropColumn(column))
   }
   None
 }
@@ -85,6 +86,18 @@ fn parse_migration_change(tokens : ArrayView[Token]) -> (String, Change)? {
       return None
     }
     return Some((table, change))
+  }
+  if keyword(tokens, 0, "DROP") && keyword(tokens, 1, "TABLE") {
+    let name_index = if keyword(tokens, 2, "IF") && keyword(tokens, 3, "EXISTS") {
+      4
+    } else {
+      2
+    }
+    guard tokens.length() == name_index + 1 &&
+      identifier(tokens, name_index) is Some(table) else {
+      return None
+    }
+    return Some((table, DropTable))
   }
   guard keyword(tokens, 0, "CREATE") &&
     keyword(tokens, 1, "UNIQUE") &&
@@ -150,7 +163,13 @@ fn check_change(
   let column = match change {
     Unique(columns) =>
       return Some(check_unique(columns, table_name, table, location))
-    Modify(column, _) | Drop(column) => column
+    DropTable =>
+      return Some({
+        ..location,
+        kind: Verify,
+        detail: "表 \{table_name} 及其数据将被删除。请核对应用引用、外键依赖、数据保留要求及恢复方案。",
+      })
+    Modify(column, _) | DropColumn(column) => column
   }
   let field = table_name + "." + column
   guard table.columns.get(column.to_lower()) is Some(before) else {

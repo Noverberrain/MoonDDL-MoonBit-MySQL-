@@ -141,5 +141,20 @@ class MySQLIntegration(unittest.TestCase):
         self.assertEqual(mysql("SELECT payment_no FROM orders WHERE id = 1;"), "PAY-1")
 
 
+    def test_drop_table_reports_data_removal(self):
+        output = report("drop-orders.sql")
+        self.assertIn("待核查 1 项，未分析 0 项", output)
+        self.assertIn("examples/orders/drop-orders.sql:2", output)
+        self.assertIn("表 orders 及其数据将被删除", output)
+        self.assertNotIn("```sql", output)
+        mysql("INSERT INTO orders (id, payment_no) VALUES (1, 'PAY-1');")
+        mysql(read_sql("drop-orders.sql"))
+        self.assertEqual(
+            mysql("SELECT COUNT(*) FROM information_schema.TABLES "
+                  "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders';"),
+            "0",
+        )
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -42,9 +42,10 @@ JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unan
 | --- | --- |
 | `ALTER TABLE … ADD UNIQUE [INDEX/KEY]` 或 `CREATE UNIQUE INDEX … ON …`，单列或多列完整索引 | 按索引列组合分组查重，排除任一索引列为 `NULL` 的记录 |
 | `MODIFY [COLUMN]`，可空列改为 `NOT NULL` | 查询该列当前的空值数量 |
-| `DROP [COLUMN]` | 列出被删字段，并提示核查 Java 实体、MyBatis XML 和其他读写方 |
+| `ALTER TABLE … DROP [COLUMN]` | 列出被删字段，并提示核查 Java 实体、MyBatis XML 和其他读写方 |
+| `DROP TABLE [IF EXISTS]`，单张表 | 提示复核应用引用、外键依赖、数据保留要求及恢复方案 |
 
-同时改变列类型、排序规则或其他列属性时转为人工复核。前缀索引、表达式索引、带额外选项的建索引语句、复合变更和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更会使后续检查失去可靠基线。前序语句影响范围未知时，后续检查统一转为人工复核。
+同时改变列类型、排序规则或其他列属性时转为人工复核。多表删除、跨库表名、临时表删除、前缀索引、表达式索引、带额外选项的建索引语句、复合变更和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更会使后续检查失去可靠基线。前序语句影响范围未知时，后续检查统一转为人工复核。
 
 报告基于文件内容提出核查任务。查询结果取决于执行时数据库里的数据。CI 可以把报告追加到 `$GITHUB_STEP_SUMMARY`，供审查迁移 PR 时查看。
 
@@ -59,6 +60,8 @@ JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unan
 也可以把迁移参数改为 `examples/orders/require-payment.sql`。报告会生成 `WHERE payment_no IS NULL` 的计数查询。已声明 `NOT NULL` 或由主键约束为非空的列没有空值核查项。
 
 [删除列样例](examples/orders/drop-legacy-note.sql)会显示待删除字段及应用引用的复核提示。代码引用由开发者核对。
+
+[删除整表样例](examples/orders/drop-orders.sql)会标出表名、行号和数据删除风险。后续针对该表的检查会转为人工复核。
 
 ## 验证
 

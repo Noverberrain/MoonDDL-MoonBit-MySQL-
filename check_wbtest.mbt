@@ -91,6 +91,43 @@ test "a dropped column cannot be checked using the old table definition" {
 }
 
 ///|
+test "drop table with or without IF EXISTS flags permanent table removal" {
+  for statement in ["DROP TABLE orders;", "DROP TABLE IF EXISTS `orders`;"] {
+    let report = review_migration("-- cleanup\n" + statement)
+    assert_true(report.contains("待核查 1 项，未分析 0 项"))
+    assert_true(report.contains("migration.sql:2"))
+    assert_true(report.contains("表 orders 及其数据将被删除"))
+    assert_true(report.contains("数据保留要求"))
+    assert_false(report.contains("SELECT"))
+  }
+}
+
+///|
+test "drop table only invalidates the named baseline" {
+  let report = review_migration(
+    "DROP TABLE orders;\nCREATE UNIQUE INDEX idx ON orders (ref);\nCREATE UNIQUE INDEX other_idx ON other (ref);",
+    schema="CREATE TABLE orders (ref INT); CREATE TABLE other (ref INT);",
+  )
+  assert_true(report.contains("待核查 2 项，未分析 1 项"))
+  assert_true(report.contains("orders 已在第 1 行发生前序变更"))
+  assert_false(report.contains("FROM `orders`"))
+  assert_true(report.contains("FROM `other`"))
+}
+
+///|
+test "drop table outside the known single-table baseline requires manual analysis" {
+  for
+    statement in [
+      "DROP TABLE IF EXISTS missing;", "DROP TABLE orders, other;", "DROP TABLE shop.orders;",
+      "DROP TEMPORARY TABLE orders;",
+    ] {
+    let report = review_migration(statement)
+    assert_true(report.contains("待核查 0 项，未分析 1 项"))
+    assert_false(report.contains("及其数据将被删除"))
+  }
+}
+
+///|
 test "quoted semicolons, comments, and nested commas are not split points" {
   let report = review_migration(
     "/* DROP COLUMN fake;\n   ALTER TABLE fake; */\nALTER TABLE orders ADD UNIQUE (code);",
