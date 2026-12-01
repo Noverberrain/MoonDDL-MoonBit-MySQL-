@@ -156,5 +156,21 @@ class MySQLIntegration(unittest.TestCase):
         )
 
 
+    def test_truncate_reports_row_removal_and_preserves_table(self):
+        output = report("truncate-orders.sql")
+        self.assertIn("待核查 1 项，未分析 0 项", output)
+        self.assertIn("examples/orders/truncate-orders.sql:2", output)
+        self.assertIn("表 orders 的全部数据将被清空，表定义保留", output)
+        self.assertNotIn("```sql", output)
+        mysql("INSERT INTO orders (id, payment_no) VALUES (1, 'PAY-1');")
+        self.assertEqual(mysql("SELECT COUNT(*) FROM orders;"), "1")
+        definition = mysql("SHOW CREATE TABLE orders;")
+        mysql(read_sql("truncate-orders.sql"))
+        self.assertEqual(mysql("SELECT COUNT(*) FROM orders;"), "0")
+        self.assertEqual(mysql("SHOW CREATE TABLE orders;"), definition)
+        mysql("INSERT INTO orders (id, payment_no) VALUES (2, 'PAY-2');")
+        self.assertEqual(mysql("SELECT payment_no FROM orders WHERE id = 2;"), "PAY-2")
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -4,6 +4,7 @@ priv enum Change {
   Modify(String, Column)
   DropColumn(String)
   DropTable
+  TruncateTable
 }
 
 ///|
@@ -99,6 +100,14 @@ fn parse_migration_change(tokens : ArrayView[Token]) -> (String, Change)? {
     }
     return Some((table, DropTable))
   }
+  if keyword(tokens, 0, "TRUNCATE") {
+    let name_index = if keyword(tokens, 1, "TABLE") { 2 } else { 1 }
+    guard tokens.length() == name_index + 1 &&
+      identifier(tokens, name_index) is Some(table) else {
+      return None
+    }
+    return Some((table, TruncateTable))
+  }
   guard keyword(tokens, 0, "CREATE") &&
     keyword(tokens, 1, "UNIQUE") &&
     keyword(tokens, 2, "INDEX") &&
@@ -168,6 +177,14 @@ fn check_change(
         ..location,
         kind: Verify,
         detail: "表 \{table_name} 及其数据将被删除。请核对应用引用、外键依赖、数据保留要求及恢复方案。",
+      })
+    TruncateTable =>
+      return Some({
+        ..location,
+        kind: Verify,
+        detail: "表 " +
+        table_name +
+        " 的全部数据将被清空，表定义保留。请核对外键依赖、数据恢复方案及自增序列重置的影响（如适用）。",
       })
     Modify(column, _) | DropColumn(column) => column
   }

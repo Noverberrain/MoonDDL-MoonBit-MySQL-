@@ -128,6 +128,43 @@ test "drop table outside the known single-table baseline requires manual analysi
 }
 
 ///|
+test "truncate reports data removal and retains the table definition" {
+  for statement in ["TRUNCATE TABLE orders;", "TRUNCATE `orders`;"] {
+    let report = review_migration("-- cleanup\n" + statement)
+    assert_true(report.contains("待核查 1 项，未分析 0 项"))
+    assert_true(report.contains("migration.sql:2"))
+    assert_true(
+      report.contains(
+        "表 orders 的全部数据将被清空，表定义保留",
+      ),
+    )
+    assert_true(report.contains("自增序列重置"))
+    assert_false(report.contains("SELECT"))
+  }
+}
+
+///|
+test "truncate suppresses later probes that would query the old data" {
+  let report = review_migration(
+    "TRUNCATE TABLE orders;\nCREATE UNIQUE INDEX idx ON orders (ref);\nCREATE UNIQUE INDEX other_idx ON other (ref);",
+    schema="CREATE TABLE orders (ref INT); CREATE TABLE other (ref INT);",
+  )
+  assert_true(report.contains("待核查 2 项，未分析 1 项"))
+  assert_true(report.contains("orders 已在第 1 行发生前序变更"))
+  assert_false(report.contains("FROM `orders`"))
+  assert_true(report.contains("FROM `other`"))
+}
+
+///|
+test "truncate of an unknown or qualified table requires manual analysis" {
+  for statement in ["TRUNCATE TABLE missing;", "TRUNCATE TABLE shop.orders;"] {
+    let report = review_migration(statement)
+    assert_true(report.contains("待核查 0 项，未分析 1 项"))
+    assert_false(report.contains("的全部数据将被清空"))
+  }
+}
+
+///|
 test "quoted semicolons, comments, and nested commas are not split points" {
   let report = review_migration(
     "/* DROP COLUMN fake;\n   ALTER TABLE fake; */\nALTER TABLE orders ADD UNIQUE (code);",
