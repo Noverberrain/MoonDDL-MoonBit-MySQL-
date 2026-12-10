@@ -9,16 +9,20 @@ priv enum Change {
 
 ///|
 #derive(Eq)
-priv enum FindingKind {
-  Verify
+priv enum FindingRule {
   Unanalyzed
+  AddUnique
+  RequireNotNull
+  RemoveColumn
+  RemoveTable
+  EmptyTable
 }
 
 ///|
 priv struct Finding {
   path : String
   line : Int32
-  kind : FindingKind
+  rule : FindingRule
   detail : String
   query : String?
 }
@@ -152,7 +156,7 @@ fn check_unique(
   }
   {
     ..location,
-    kind: Verify,
+    rule: AddUnique,
     detail,
     query: Some(
       "SELECT \{key_sql}, COUNT(*) AS duplicate_count\n" +
@@ -175,13 +179,13 @@ fn check_change(
     DropTable =>
       return Some({
         ..location,
-        kind: Verify,
+        rule: RemoveTable,
         detail: "表 \{table_name} 及其数据将被删除。请核对应用引用、外键依赖、数据保留要求及恢复方案。",
       })
     TruncateTable =>
       return Some({
         ..location,
-        kind: Verify,
+        rule: EmptyTable,
         detail: "表 " +
         table_name +
         " 的全部数据将被清空，表定义保留。请核对外键依赖、数据恢复方案及自增序列重置的影响（如适用）。",
@@ -209,7 +213,7 @@ fn check_change(
     let column_sql = quoted_identifier(column)
     Some({
       ..location,
-      kind: Verify,
+      rule: RequireNotNull,
       detail: field + " 改为 NOT NULL。请核对历史数据中的空值。",
       query: Some(
         "SELECT COUNT(*) AS null_count\nFROM \{table_sql}\nWHERE \{column_sql} IS NULL;",
@@ -218,7 +222,7 @@ fn check_change(
   } else {
     Some({
       ..location,
-      kind: Verify,
+      rule: RemoveColumn,
       detail: field +
       " 将被删除。请核对 Java 实体、MyBatis XML 和其他读写方。",
     })
@@ -242,7 +246,7 @@ fn collect_findings(
     let location = {
       path: schema_path,
       line: statement[0].line,
-      kind: Unanalyzed,
+      rule: Unanalyzed,
       detail: "",
       query: None,
     }
@@ -273,7 +277,7 @@ fn collect_findings(
     let location = {
       path: migration_path,
       line: statement[0].line,
-      kind: Unanalyzed,
+      rule: Unanalyzed,
       detail: "",
       query: None,
     }

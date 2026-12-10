@@ -18,6 +18,18 @@ fn escape_markdown(text : String) -> String {
 }
 
 ///|
+fn FindingRule::code(self : FindingRule) -> String {
+  match self {
+    Unanalyzed => "DDL000"
+    AddUnique => "DDL001"
+    RequireNotNull => "DDL002"
+    RemoveColumn => "DDL003"
+    RemoveTable => "DDL004"
+    EmptyTable => "DDL005"
+  }
+}
+
+///|
 fn render_report(findings : Array[Finding]) -> String {
   let (verify, unanalyzed) = count_findings(findings)
   let output = StringBuilder()
@@ -27,9 +39,14 @@ fn render_report(findings : Array[Finding]) -> String {
   for finding in findings {
     let path = escape_markdown(finding.path)
     let detail = escape_markdown(finding.detail)
-    let label = if finding.kind == Verify { "待核查" } else { "未分析" }
+    let label = if finding.rule == Unanalyzed {
+      "未分析"
+    } else {
+      "待核查"
+    }
+    let code = finding.rule.code()
     output.write_string(
-      "\n### \{label} · \{path}:\{finding.line}\n\n\{detail}\n",
+      "\n### \{label} · \{path}:\{finding.line} · \{code}\n\n\{detail}\n",
     )
     if finding.query is Some(query) {
       output.write_string(
@@ -42,7 +59,10 @@ fn render_report(findings : Array[Finding]) -> String {
 
 ///|
 fn count_findings(findings : Array[Finding]) -> (Int32, Int32) {
-  let verify = findings.iter().filter(finding => finding.kind == Verify).count()
+  let verify = findings
+    .iter()
+    .filter(finding => finding.rule != Unanalyzed)
+    .count()
   (verify, findings.length() - verify)
 }
 
@@ -57,9 +77,10 @@ fn render_json_report(findings : Array[Finding]) -> Json {
     }),
     "findings": Json::array(
       findings.map(finding => {
-        let status = match finding.kind {
-          Verify => "needs_review"
-          Unanalyzed => "unanalyzed"
+        let status = if finding.rule == Unanalyzed {
+          "unanalyzed"
+        } else {
+          "needs_review"
         }
         let query = match finding.query {
           Some(sql) => Json::string(sql)
@@ -67,6 +88,7 @@ fn render_json_report(findings : Array[Finding]) -> Json {
         }
         Json::object({
           "status": Json::string(status),
+          "code": Json::string(finding.rule.code()),
           "path": Json::string(finding.path),
           "line": Json(finding.line),
           "message": Json::string(finding.detail),

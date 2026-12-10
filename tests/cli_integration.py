@@ -113,5 +113,27 @@ class CliIntegration(unittest.TestCase):
             self.assertEqual(result.stdout, "")
 
 
+    def test_rule_codes_match_in_json_and_markdown(self):
+        cases = (
+            ("ALTER TABLE orders ADD UNIQUE (payment_no);", "DDL001"),
+            ("CREATE UNIQUE INDEX idx ON orders (merchant_id, payment_no);", "DDL001"),
+            ("ALTER TABLE orders MODIFY payment_no VARCHAR(64) NOT NULL;", "DDL002"),
+            ("ALTER TABLE orders DROP COLUMN legacy_note;", "DDL003"),
+            ("DROP TABLE orders;", "DDL004"),
+            ("TRUNCATE TABLE orders;", "DDL005"),
+            ("ALTER TABLE orders ADD INDEX (payment_no);", "DDL000"),
+            ("DROP TABLE IF EXISTS missing;", "DDL000"),
+        )
+        for sql, code in cases:
+            with self.subTest(sql=sql):
+                markdown = self.check_sql(sql)
+                structured = self.check_sql(sql, "--format", "json")
+                self.assertEqual(markdown.returncode, 0)
+                self.assertEqual(structured.returncode, 0)
+                finding, = json.loads(structured.stdout)["findings"]
+                self.assertEqual(finding["code"], code)
+                self.assertIn(f":1 · {code}\n", markdown.stdout)
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

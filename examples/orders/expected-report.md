@@ -2,7 +2,7 @@
 
 待核查 1 项，未分析 0 项。
 
-### 待核查 · examples/orders/add-unique.sql:2
+### 待核查 · examples/orders/add-unique.sql:2 · DDL001
 
 orders.payment\_no 新增唯一索引。请核对历史数据中的重复非空值。
 

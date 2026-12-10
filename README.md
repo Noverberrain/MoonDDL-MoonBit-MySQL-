@@ -32,19 +32,20 @@ CI 和脚本可以通过 `--format json` 获取结构化报告。显式指定 `-
 moon-ddl check --schema schema.sql --migration migration.sql --format json > report.json
 ```
 
-JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unanalyzed` 两个计数。`findings` 按发现顺序输出，每项包含 `status`、`path`、从 1 开始的 `line`、`message` 和 `query`。状态值为 `needs_review` 或 `unanalyzed`，无需运行查询时 `query` 为 `null`。没有发现项时 `findings` 是空数组。JSON 同样支持 `--fail-on-findings`。
+JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unanalyzed` 两个计数。`findings` 按发现顺序输出，每项包含 `status`、`code`、`path`、从 1 开始的 `line`、`message` 和 `query`。状态值为 `needs_review` 或 `unanalyzed`，无需运行查询时 `query` 为 `null`。没有发现项时 `findings` 是空数组。JSON 同样支持 `--fail-on-findings`。Markdown 标题显示相同的规则编号，编号含义见下表。
 
 ## 支持范围
 
 首版面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，每条 `ALTER TABLE` 只支持一个变更子句。
 
-| 迁移变更 | 输出 |
-| --- | --- |
-| `ALTER TABLE … ADD UNIQUE [INDEX/KEY]` 或 `CREATE UNIQUE INDEX … ON …`，单列或多列完整索引 | 按索引列组合分组查重，排除任一索引列为 `NULL` 的记录 |
-| `MODIFY [COLUMN]`，可空列改为 `NOT NULL` | 查询该列当前的空值数量 |
-| `ALTER TABLE … DROP [COLUMN]` | 列出被删字段，并提示核查 Java 实体、MyBatis XML 和其他读写方 |
-| `DROP TABLE [IF EXISTS]`，单张表 | 提示复核应用引用、外键依赖、数据保留要求及恢复方案 |
-| `TRUNCATE [TABLE]` | 提示清空表数据，复核外键依赖、恢复方案及自增序列重置的影响 |
+| 编号 | 迁移变更 | 输出 |
+| --- | --- | --- |
+| `DDL001` | `ALTER TABLE … ADD UNIQUE [INDEX/KEY]` 或 `CREATE UNIQUE INDEX … ON …`，单列或多列完整索引 | 按索引列组合分组查重，排除任一索引列为 `NULL` 的记录 |
+| `DDL002` | `MODIFY [COLUMN]`，可空列改为 `NOT NULL` | 查询该列当前的空值数量 |
+| `DDL003` | `ALTER TABLE … DROP [COLUMN]` | 列出被删字段，并提示核查 Java 实体、MyBatis XML 和其他读写方 |
+| `DDL004` | `DROP TABLE [IF EXISTS]`，单张表 | 提示复核应用引用、外键依赖、数据保留要求及恢复方案 |
+| `DDL005` | `TRUNCATE [TABLE]` | 提示清空表数据，复核外键依赖、恢复方案及自增序列重置的影响 |
+| `DDL000` | 未分析 | 标出需要人工复核的位置和原因 |
 
 同时改变列类型、排序规则或其他列属性时转为人工复核。多表删除、跨库表名、临时表删除、前缀索引、表达式索引、带额外选项的建索引语句、复合变更和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更可能改变结构或数据，后续对该表的检查转为人工复核。前序语句影响范围未知时，后续检查统一转为人工复核。
 
