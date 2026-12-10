@@ -50,8 +50,12 @@ def report(migration):
     )
 
 
+def report_queries(output):
+    return re.findall(r"^```sql\n(.*?)\n^```$", output, re.M | re.S)
+
+
 def query_for(migration):
-    queries = re.findall(r"^```sql\n(.*?)\n^```$", report(migration), re.M | re.S)
+    queries = report_queries(report(migration))
     if len(queries) != 1:
         raise AssertionError(f"Expected one query for {migration}, got {len(queries)}")
     return queries[0]
@@ -170,6 +174,39 @@ class MySQLIntegration(unittest.TestCase):
         self.assertEqual(mysql("SHOW CREATE TABLE orders;"), definition)
         mysql("INSERT INTO orders (id, payment_no) VALUES (2, 'PAY-2');")
         self.assertEqual(mysql("SELECT payment_no FROM orders WHERE id = 2;"), "PAY-2")
+
+
+    def test_combined_alter_prechecks_then_applies_all_three_changes(self):
+        migration = "combined-alter.sql"
+        output = report(migration)
+        self.assertIn("待核查 3 项，未分析 0 项", output)
+        for line, code in ((2, "DDL001"), (3, "DDL002"), (4, "DDL003")):
+            self.assertIn(f"examples/orders/{migration}:{line} · {code}", output)
+        duplicate_sql, null_sql = report_queries(output)
+        mysql(
+            "INSERT INTO orders (id, merchant_id, payment_no, legacy_note) VALUES "
+            "(1, 10, 'PAY-1', 'old data'), (2, NULL, 'PAY-1', 'old data');"
+        )
+        self.assertEqual(mysql(duplicate_sql), "PAY-1\t2")
+        self.assertEqual(mysql(null_sql), "1")
+        mysql("UPDATE orders SET merchant_id = 20, payment_no = 'PAY-2' WHERE id = 2;")
+        self.assertEqual(mysql(duplicate_sql), "")
+        self.assertEqual(mysql(null_sql), "0")
+        mysql(read_sql(migration))
+        self.assertEqual(
+            mysql("SELECT IS_NULLABLE FROM information_schema.COLUMNS "
+                  "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' "
+                  "AND COLUMN_NAME = 'merchant_id';"),
+            "NO",
+        )
+        self.assertEqual(
+            mysql("SELECT COUNT(*) FROM information_schema.COLUMNS "
+                  "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' "
+                  "AND COLUMN_NAME = 'legacy_note';"),
+            "0",
+        )
+        mysql("INSERT INTO orders (id, merchant_id, payment_no) VALUES (3, 30, 'PAY-1');",
+              expected_error=1062)
 
 
 if __name__ == "__main__":

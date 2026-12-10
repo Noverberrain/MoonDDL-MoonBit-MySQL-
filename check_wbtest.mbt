@@ -192,7 +192,7 @@ test "compound, expression, prefix, and repeated index columns require manual an
     migration in [
       "ALTER TABLE orders ADD UNIQUE (payment_no, PAYMENT_NO);", "ALTER TABLE orders ADD UNIQUE (payment_no(4));",
       "ALTER TABLE orders ADD UNIQUE ((LOWER(payment_no)));", "ALTER TABLE orders ADD UNIQUE (id, payment_no(4));",
-      "ALTER TABLE orders ADD UNIQUE (payment_no), DROP COLUMN id;",
+      "ALTER TABLE orders ADD UNIQUE (payment_no), DROP COLUMN payment_no;",
     ] {
     let report = review_migration(migration)
     assert_true(report.contains("待核查 0 项，未分析 1 项"))
@@ -270,6 +270,59 @@ test "standalone index statements share baseline and statement order checks" {
   assert_true(report.contains("基线中缺少字段 orders.missing"))
   assert_true(report.contains("已在第 1 行发生前序变更"))
   assert_false(report.contains("SELECT"))
+}
+
+///|
+test "combined ALTER checks independent clauses against one baseline" {
+  let report = review_migration(
+    "ALTER TABLE orders\n ADD UNIQUE KEY uk_pay (payment_no),\n MODIFY id BIGINT NOT NULL,\n DROP COLUMN legacy_note;",
+    schema="CREATE TABLE orders (id BIGINT, payment_no VARCHAR(64), legacy_note TEXT);",
+  )
+  assert_true(report.contains("待核查 3 项，未分析 0 项"))
+  assert_true(report.contains("migration.sql:2 · DDL001"))
+  assert_true(report.contains("migration.sql:3 · DDL002"))
+  assert_true(report.contains("migration.sql:4 · DDL003"))
+}
+
+///|
+test "combined ALTER rejects shared columns and repeated explicit index names" {
+  let report = review_migration(
+    "ALTER TABLE orders ADD UNIQUE (id, payment_no),\n MODIFY `PAYMENT_NO` VARCHAR(64) NOT NULL;",
+  )
+  assert_true(report.contains("待核查 0 项，未分析 1 项"))
+  assert_true(report.contains("同一字段 PAYMENT"))
+  assert_false(report.contains("SELECT"))
+  let report = review_migration(
+    "ALTER TABLE orders ADD UNIQUE KEY uk_value (id),\n ADD UNIQUE INDEX `UK_value` (payment_no);",
+  )
+  assert_true(report.contains("migration.sql:2 · DDL000"))
+  assert_true(report.contains("同名索引 UK"))
+  assert_false(report.contains("SELECT"))
+}
+
+///|
+test "combined ALTER suppresses partial results for unsupported or unknown changes" {
+  for
+    statement in [
+      "ALTER TABLE orders ADD UNIQUE (payment_no), ADD COLUMN notes VARCHAR(32);",
+      "ALTER TABLE orders ADD UNIQUE (payment_no), DROP COLUMN missing;", "ALTER TABLE orders ADD UNIQUE (id), MODIFY payment_no VARCHAR(32) NOT NULL;",
+    ] {
+    let report = review_migration(statement)
+    assert_true(report.contains("待核查 0 项，未分析 1 项"))
+    assert_false(report.contains("SELECT"))
+  }
+}
+
+///|
+test "combined ALTER invalidates only the affected table for following statements" {
+  let report = review_migration(
+    "ALTER TABLE orders ADD UNIQUE (payment_no), DROP COLUMN legacy_note;\nALTER TABLE orders ADD UNIQUE (id);\nALTER TABLE other ADD UNIQUE (ref);",
+    schema="CREATE TABLE orders (id INT, payment_no VARCHAR(64), legacy_note TEXT); CREATE TABLE other (ref INT);",
+  )
+  assert_true(report.contains("待核查 3 项，未分析 1 项"))
+  assert_true(report.contains("migration.sql:2 · DDL000"))
+  assert_true(report.contains("orders 已在第 1 行发生前序变更"))
+  assert_true(report.contains("FROM `other`"))
 }
 
 ///|

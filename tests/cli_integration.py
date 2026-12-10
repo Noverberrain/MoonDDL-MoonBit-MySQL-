@@ -135,5 +135,19 @@ class CliIntegration(unittest.TestCase):
                 self.assertIn(f":1 · {code}\n", markdown.stdout)
 
 
+    def test_combined_alter_gate_keeps_clause_locations(self):
+        result = self.check_sql(
+            "ALTER TABLE orders\n ADD UNIQUE (payment_no),\n DROP COLUMN legacy_note;",
+            "--format", "json", "--fail-on-findings",
+        )
+        self.assertEqual(result.returncode, 1)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["summary"], {"needs_review": 2, "unanalyzed": 0})
+        findings = report["findings"]
+        self.assertEqual([(f["line"], f["code"]) for f in findings], [(2, "DDL001"), (3, "DDL003")])
+        self.assertIn("HAVING COUNT(*) > 1", findings[0]["query"])
+        self.assertIsNone(findings[1]["query"])
+
+
 if __name__ == "__main__":
     unittest.main(verbosity=2)

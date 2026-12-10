@@ -1,6 +1,6 @@
 ///|
 priv enum Change {
-  Unique(Array[String])
+  Unique(Array[String], String?)
   Modify(String, Column)
   DropColumn(String)
   DropTable
@@ -59,11 +59,16 @@ fn parse_change(tokens : ArrayView[Token]) -> Change? {
     if keyword(tokens, i, "INDEX") || keyword(tokens, i, "KEY") {
       i += 1
     }
-    if !symbol(tokens, i, "(") {
-      guard identifier(tokens, i) is Some(_) else { return None }
+    let index_name = if symbol(tokens, i, "(") {
+      None
+    } else {
+      guard identifier(tokens, i) is Some(name) else { return None }
       i += 1
+      Some(name)
     }
-    return parse_index_columns(tokens, i).map(columns => Unique(columns))
+    return parse_index_columns(tokens, i).map(columns => {
+      Unique(columns, index_name)
+    })
   }
   if keyword(tokens, 0, "MODIFY") {
     let i = if keyword(tokens, 1, "COLUMN") { 2 } else { 1 }
@@ -81,16 +86,26 @@ fn parse_change(tokens : ArrayView[Token]) -> Change? {
 }
 
 ///|
-fn parse_migration_change(tokens : ArrayView[Token]) -> (String, Change)? {
+fn parse_migration_changes(
+  tokens : ArrayView[Token],
+) -> (String, Array[(Int32, Change)])? {
+  let statement_line = tokens[0].line
   if keyword(tokens, 0, "ALTER") && keyword(tokens, 1, "TABLE") {
     guard identifier(tokens, 2) is Some(table) && !symbol(tokens, 3, ".") else {
       return None
     }
     let clauses = split_items(tokens[3:])
-    guard clauses.length() == 1 && parse_change(clauses[0]) is Some(change) else {
-      return None
+    let changes = []
+    for clause in clauses {
+      guard parse_change(clause) is Some(change) else { return None }
+      let line = if clauses.length() == 1 {
+        statement_line
+      } else {
+        clause[0].line
+      }
+      changes.push((line, change))
     }
-    return Some((table, change))
+    return Some((table, changes))
   }
   if keyword(tokens, 0, "DROP") && keyword(tokens, 1, "TABLE") {
     let name_index = if keyword(tokens, 2, "IF") && keyword(tokens, 3, "EXISTS") {
@@ -102,7 +117,7 @@ fn parse_migration_change(tokens : ArrayView[Token]) -> (String, Change)? {
       identifier(tokens, name_index) is Some(table) else {
       return None
     }
-    return Some((table, DropTable))
+    return Some((table, [(statement_line, DropTable)]))
   }
   if keyword(tokens, 0, "TRUNCATE") {
     let name_index = if keyword(tokens, 1, "TABLE") { 2 } else { 1 }
@@ -110,18 +125,18 @@ fn parse_migration_change(tokens : ArrayView[Token]) -> (String, Change)? {
       identifier(tokens, name_index) is Some(table) else {
       return None
     }
-    return Some((table, TruncateTable))
+    return Some((table, [(statement_line, TruncateTable)]))
   }
   guard keyword(tokens, 0, "CREATE") &&
     keyword(tokens, 1, "UNIQUE") &&
     keyword(tokens, 2, "INDEX") &&
-    identifier(tokens, 3) is Some(_) &&
+    identifier(tokens, 3) is Some(index_name) &&
     keyword(tokens, 4, "ON") &&
     identifier(tokens, 5) is Some(table) &&
     parse_index_columns(tokens, 6) is Some(columns) else {
     return None
   }
-  Some((table, Unique(columns)))
+  Some((table, [(statement_line, Unique(columns, Some(index_name)))]))
 }
 
 ///|
@@ -174,7 +189,7 @@ fn check_change(
   location : Finding,
 ) -> Finding? {
   let column = match change {
-    Unique(columns) =>
+    Unique(columns, _) =>
       return Some(check_unique(columns, table_name, table, location))
     DropTable =>
       return Some({
@@ -230,6 +245,71 @@ fn check_change(
 }
 
 ///|
+fn alter_conflict(changes : Array[(Int32, Change)]) -> (Int32, String)? {
+  let used_columns : Map[String, Unit] = Map([])
+  let index_names : Map[String, Unit] = Map([])
+  for entry in changes {
+    let (line, change) = entry
+    let columns = match change {
+      Unique(columns, name) => {
+        if name is Some(index_name) {
+          let key = index_name.to_lower()
+          if index_names.contains(key) {
+            return Some(
+              (line, "多个子句使用同名索引 " + index_name + "。"),
+            )
+          }
+          index_names[key] = ()
+        }
+        columns
+      }
+      Modify(column, _) | DropColumn(column) => [column]
+      DropTable | TruncateTable => []
+    }
+    for column in columns {
+      let key = column.to_lower()
+      if used_columns.contains(key) {
+        return Some((line, "多个子句涉及同一字段 " + column + "。"))
+      }
+      used_columns[key] = ()
+    }
+  }
+  None
+}
+
+///|
+fn check_statement(
+  changes : Array[(Int32, Change)],
+  table_name : String,
+  table : Table,
+  location : Finding,
+) -> Array[Finding] {
+  let combined = changes.length() > 1
+  if combined && alter_conflict(changes) is Some((line, reason)) {
+    return [
+      { ..location, line, detail: "复合变更需人工复核。" + reason, },
+    ]
+  }
+  let findings = []
+  for entry in changes {
+    let (line, change) = entry
+    if check_change(change, table_name, table, { ..location, line, })
+      is Some(finding) {
+      if combined && finding.rule == Unanalyzed {
+        return [
+          {
+            ..finding,
+            detail: "复合变更需人工复核。" + finding.detail,
+          },
+        ]
+      }
+      findings.push(finding)
+    }
+  }
+  findings
+}
+
+///|
 fn collect_findings(
   schema : Array[Array[Token]],
   migration : Array[Array[Token]],
@@ -281,7 +361,7 @@ fn collect_findings(
       detail: "",
       query: None,
     }
-    if parse_migration_change(tokens) is Some((name, change)) {
+    if parse_migration_changes(tokens) is Some((name, changes)) {
       let key = name.to_lower()
       if unknown_change is Some((path, line)) {
         findings.push({
@@ -294,7 +374,7 @@ fn collect_findings(
           detail: "\{name} 已在第 \{line} 行发生前序变更，请人工复核。",
         })
       } else if tables.get(name) is Some(Some(table)) {
-        if check_change(change, name, table, location) is Some(finding) {
+        for finding in check_statement(changes, name, table, location) {
           findings.push(finding)
         }
       } else {
