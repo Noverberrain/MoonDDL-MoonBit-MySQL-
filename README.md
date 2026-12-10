@@ -4,13 +4,34 @@ MoonDDL 是一个用 MoonBit 编写的 MySQL 迁移预检 CLI。把迁移前的�
 
 ## 快速开始
 
+### Windows x64 二进制
+
+将 `MoonDDL-0.1.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证和订单样例。
+
+```powershell
+.\moon-ddl.exe --help
+.\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/add-unique.sql
+```
+
+示例报告应显示 **待核查 1 项，未分析 0 项**，并在迁移文件第 2 行给出 `DDL001` 和查重 SQL。可以对照[预期报告](examples/orders/expected-report.md)。将输出重定向到文件即可保存报告：
+
+```powershell
+.\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/add-unique.sql > report.md
+```
+
+### 从源码运行
+
 安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 后，在仓库根目录运行：
 
 ```sh
 moon run --target native cmd/moon-ddl -- check --schema examples/orders/schema.sql --migration examples/orders/add-unique.sql
 ```
 
-也可以通过 `moon build --release --target native cmd/moon-ddl` 编译，使用构建输出中的 `moon-ddl` 可执行文件。将 stdout 重定向为 `report.md` 即可保存报告。
+需要编译独立程序时，执行 `moon build --release --target native cmd/moon-ddl`，以构建输出中的路径为准。
+
+### 检查自己的迁移
+
+准备两个 UTF-8 SQL 文件。`schema.sql` 包含**迁移前**的 `CREATE TABLE` 定义，`migration.sql` 包含本次 PR 待审查的语句。把命令中的样例路径替换为实际路径，路径含空格时用引号包起来。检查过程只读取文件，报告中的查询可以在测试库或预发布环境手动执行。
 
 ```text
 moon-ddl check --schema schema.sql --migration migration.sql
