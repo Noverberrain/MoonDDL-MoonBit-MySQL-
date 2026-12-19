@@ -3,6 +3,7 @@ priv enum Change {
   Unique(Array[String], String?)
   Modify(String, Column)
   DropColumn(String)
+  RenameColumn(String, String)
   DropTable
   TruncateTable
 }
@@ -16,6 +17,7 @@ priv enum FindingRule {
   RemoveColumn
   RemoveTable
   EmptyTable
+  ReviewColumnRename
 }
 
 ///|
@@ -69,6 +71,15 @@ fn parse_change(tokens : ArrayView[Token]) -> Change? {
     return parse_index_columns(tokens, i).map(columns => {
       Unique(columns, index_name)
     })
+  }
+  if keyword(tokens, 0, "RENAME") && keyword(tokens, 1, "COLUMN") {
+    guard tokens.length() == 5 &&
+      identifier(tokens, 2) is Some(source) &&
+      keyword(tokens, 3, "TO") &&
+      identifier(tokens, 4) is Some(target) else {
+      return None
+    }
+    return Some(RenameColumn(source, target))
   }
   if keyword(tokens, 0, "MODIFY") {
     let i = if keyword(tokens, 1, "COLUMN") { 2 } else { 1 }
@@ -205,13 +216,31 @@ fn check_change(
         table_name +
         " 的全部数据将被清空，表定义保留。请核对外键依赖、数据恢复方案及自增序列重置的影响（如适用）。",
       })
-    Modify(column, _) | DropColumn(column) => column
+    Modify(column, _) | DropColumn(column) | RenameColumn(column, _) => column
   }
   let field = table_name + "." + column
   guard table.columns.get(column.to_lower()) is Some(before) else {
     return Some({
       ..location,
       detail: "基线中缺少字段 " + field + "。",
+    })
+  }
+  if change is RenameColumn(_, target) {
+    if table.columns.contains(target.to_lower()) {
+      return Some({
+        ..location,
+        detail: "目标列名 " +
+        target +
+        " 已存在或与原名仅大小写不同，请人工复核。",
+      })
+    }
+    return Some({
+      ..location,
+      rule: ReviewColumnRename,
+      detail: field +
+      " 将重命名为 " +
+      target +
+      "。请核对应用 SQL、MyBatis 映射、视图和存储程序中的旧列名。",
     })
   }
   if change is Modify(_, after) {
@@ -263,6 +292,7 @@ fn alter_conflict(changes : Array[(Int32, Change)]) -> (Int32, String)? {
         }
         columns
       }
+      RenameColumn(source, target) => [source, target]
       Modify(column, _) | DropColumn(column) => [column]
       DropTable | TruncateTable => []
     }

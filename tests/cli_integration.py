@@ -121,6 +121,7 @@ class CliIntegration(unittest.TestCase):
             ("ALTER TABLE orders DROP COLUMN legacy_note;", "DDL003"),
             ("DROP TABLE orders;", "DDL004"),
             ("TRUNCATE TABLE orders;", "DDL005"),
+            ("ALTER TABLE orders RENAME COLUMN legacy_note TO order_note;", "DDL006"),
             ("ALTER TABLE orders ADD INDEX (payment_no);", "DDL000"),
             ("DROP TABLE IF EXISTS missing;", "DDL000"),
         )

@@ -66,6 +66,7 @@ JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unan
 | `DDL003` | `ALTER TABLE … DROP [COLUMN]` | 列出被删字段，并提示核查 Java 实体、MyBatis XML 和其他读写方 |
 | `DDL004` | `DROP TABLE [IF EXISTS]`，单张表 | 提示复核应用引用、外键依赖、数据保留要求及恢复方案 |
 | `DDL005` | `TRUNCATE [TABLE]` | 提示清空表数据，复核外键依赖、恢复方案及自增序列重置的影响 |
+| `DDL006` | `RENAME COLUMN old_name TO new_name` | 列出新旧列名，提示复核应用 SQL、MyBatis 映射、视图和存储程序 |
 | `DDL000` | 未分析 | 标出需要人工复核的位置和原因 |
 
 同时改变列类型、排序规则或其他列属性时转为人工复核。多表删除、跨库表名、临时表删除、前缀索引、表达式索引、带额外选项的建索引语句和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更可能改变结构或数据，后续对该表的检查转为人工复核。前序语句影响范围未知时，后续检查统一转为人工复核。
@@ -87,6 +88,8 @@ JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unan
 [删除整表样例](examples/orders/drop-orders.sql)会标出表名、行号和数据删除风险。后续针对该表的检查会转为人工复核。
 
 [清空订单表样例](examples/orders/truncate-orders.sql)会提示数据清空风险。执行该迁移后，表仍可继续使用，旧订单数据已清空。
+
+[重命名列样例](examples/orders/rename-column.sql)将 `legacy_note` 改名为 `order_note`。源列缺失、目标列名已占用、仅更改大小写或同一语句中其他子句引用新旧列名时，报告标为 `DDL000`。应用代码和数据库对象中的引用需要人工核对。
 
 ## 多子句迁移
 

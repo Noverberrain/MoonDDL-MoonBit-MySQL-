@@ -26,6 +26,7 @@ fn FindingRule::code(self : FindingRule) -> String {
     RemoveColumn => "DDL003"
     RemoveTable => "DDL004"
     EmptyTable => "DDL005"
+    ReviewColumnRename => "DDL006"
   }
 }
 

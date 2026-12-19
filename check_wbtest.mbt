@@ -165,6 +165,42 @@ test "truncate of an unknown or qualified table requires manual analysis" {
 }
 
 ///|
+test "rename a column independently of an index on another field" {
+  let report = review_migration(
+    "ALTER TABLE orders ADD UNIQUE (id),\n RENAME COLUMN `payment_no` TO `transaction_no`;",
+  )
+  assert_true(report.contains("待核查 2 项，未分析 0 项"))
+  assert_true(report.contains("migration.sql:2 · DDL006"))
+  assert_true(
+    report.contains("orders.payment\\_no 将重命名为 transaction\\_no"),
+  )
+}
+
+///|
+test "ambiguous and conflicting renames suppress partial checks" {
+  for
+    clause in [
+      "RENAME COLUMN missing TO ref", "RENAME COLUMN payment_no TO ID", "RENAME COLUMN payment_no TO PAYMENT_NO",
+      "RENAME COLUMN payment_no TO ref, ADD UNIQUE (payment_no)", "ADD UNIQUE (REF), RENAME COLUMN payment_no TO ref",
+      "RENAME COLUMN id TO ref, RENAME COLUMN payment_no TO ref", "RENAME INDEX idx TO other",
+    ] {
+    let report = review_migration("ALTER TABLE orders " + clause + ";")
+    assert_true(report.contains("待核查 0 项，未分析 1 项"))
+    assert_false(report.contains("SELECT"))
+  }
+}
+
+///|
+test "rename invalidates subsequent probes on the same table" {
+  let report = review_migration(
+    "ALTER TABLE orders RENAME COLUMN payment_no TO ref;\nALTER TABLE orders ADD UNIQUE (payment_no);",
+  )
+  assert_true(report.contains("待核查 1 项，未分析 1 项"))
+  assert_true(report.contains("migration.sql:2 · DDL000"))
+  assert_false(report.contains("SELECT"))
+}
+
+///|
 test "quoted semicolons, comments, and nested commas are not split points" {
   let report = review_migration(
     "/* DROP COLUMN fake;\n   ALTER TABLE fake; */\nALTER TABLE orders ADD UNIQUE (code);",
