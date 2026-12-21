@@ -57,6 +57,53 @@ test "changed type and collation are not evaluated against the old column" {
 }
 
 ///|
+test "varchar shrink checks character length with the target width" {
+  let report = review_migration(
+    "ALTER TABLE orders MODIFY COLUMN payment_no varchar(008) NULL;",
+  )
+  assert_true(report.contains("migration.sql:1 · DDL007"))
+  assert_true(report.contains("VARCHAR(64) 缩短为 VARCHAR(8)"))
+  assert_true(report.contains("WHERE CHAR_LENGTH(`payment_no`) > 8;"))
+}
+
+///|
+test "varchar shrink works with independent clauses and non-null columns" {
+  let report = review_migration(
+    "ALTER TABLE orders DROP COLUMN old,\n MODIFY `pay``no` VARCHAR(9) NOT NULL COMMENT 'id';",
+    schema="CREATE TABLE orders (old INT, `pay``no` VARCHAR(10) NOT NULL COMMENT 'id');",
+  )
+  assert_true(report.contains("migration.sql:2 · DDL007"))
+  assert_true(report.contains("CHAR_LENGTH(`pay``no`) > 9"))
+  assert_true(report.contains("待核查 2 项，未分析 0 项"))
+}
+
+///|
+test "reject invalid widths and mixed attribute changes without partial probes" {
+  for
+    definition in [
+      "VARCHAR(8) NOT NULL", "VARCHAR(8) COLLATE utf8mb4_bin", "VARCHAR(8) DEFAULT 'abc'",
+      "VARCHAR(999999999999999)", "VARCHAR(8x)", "CHAR(8)",
+    ] {
+    let report = review_migration(
+      "ALTER TABLE orders MODIFY payment_no " + definition + ";",
+    )
+    assert_true(report.contains("DDL000"))
+    assert_false(report.contains("SELECT"))
+  }
+}
+
+///|
+test "unchanged width and widening never trigger the shrink rule" {
+  for size in ["64", "128"] {
+    let report = review_migration(
+      "ALTER TABLE orders MODIFY payment_no VARCHAR(" + size + ");",
+    )
+    assert_false(report.contains("DDL007"))
+    assert_false(report.contains("CHAR_LENGTH"))
+  }
+}
+
+///|
 test "drop column names the field and asks for manual review" {
   for clause in ["DROP COLUMN `legacy_note`", "DROP legacy_note"] {
     let report = review_migration(

@@ -1,6 +1,7 @@
 ///|
 priv struct Column {
   nullable : Bool
+  varchar_length : Int32?
   definition : Array[String]
 }
 
@@ -75,9 +76,35 @@ fn closing_paren(tokens : ArrayView[Token], opening : Int32) -> Int32? {
 }
 
 ///|
+fn varchar_size(tokens : ArrayView[Token]) -> Int32? {
+  guard symbol(tokens, 1, "(") &&
+    symbol(tokens, 3, ")") &&
+    tokens[2].kind == Word else {
+    return None
+  }
+  let mut size = 0
+  for digit in tokens[2].text {
+    if digit < '0' || digit > '9' {
+      return None
+    }
+    size = size * 10 + (digit.to_int() - '0'.to_int())
+    if size > 65535 {
+      return None
+    }
+  }
+  Some(size)
+}
+
+///|
 fn column_definition(tokens : ArrayView[Token]) -> Column? {
   guard tokens.get(0) is Some(first) else { return None }
   guard first.kind == Word else { return None }
+  let varchar_length = if first.is_word("VARCHAR") {
+    guard varchar_size(tokens) is Some(size) else { return None }
+    Some(size)
+  } else {
+    None
+  }
   let definition = []
   let mut nullable = true
   let mut seen_nullability = false
@@ -131,13 +158,16 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
       Quoted => "quoted " + token.text
       _ => token.text
     }
-    definition.push(signature)
+    // Compare the declared VARCHAR width separately from other attributes.
+    if varchar_length is None || i != 2 {
+      definition.push(signature)
+    }
     i += 1
   }
   if default_null && !nullable {
     return None
   }
-  Some({ nullable, definition, })
+  Some({ nullable, varchar_length, definition, })
 }
 
 ///|

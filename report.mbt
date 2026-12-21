@@ -27,6 +27,7 @@ fn FindingRule::code(self : FindingRule) -> String {
     RemoveTable => "DDL004"
     EmptyTable => "DDL005"
     ReviewColumnRename => "DDL006"
+    ShrinkVarchar => "DDL007"
   }
 }
 

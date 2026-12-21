@@ -18,6 +18,7 @@ priv enum FindingRule {
   RemoveTable
   EmptyTable
   ReviewColumnRename
+  ShrinkVarchar
 }
 
 ///|
@@ -244,7 +245,25 @@ fn check_change(
     })
   }
   if change is Modify(_, after) {
-    if before.definition != after.definition {
+    if before.varchar_length is Some(old_size) &&
+      after.varchar_length is Some(new_size) &&
+      new_size < old_size &&
+      before.nullable == after.nullable &&
+      before.definition == after.definition {
+      let table_sql = quoted_identifier(table_name)
+      let column_sql = quoted_identifier(column)
+      return Some({
+        ..location,
+        rule: ShrinkVarchar,
+        detail: field +
+        " 从 VARCHAR(\{old_size}) 缩短为 VARCHAR(\{new_size})。请核对超过新字符上限的历史数据。",
+        query: Some(
+          "SELECT COUNT(*) AS over_limit_count\nFROM \{table_sql}\nWHERE CHAR_LENGTH(\{column_sql}) > \{new_size};",
+        ),
+      })
+    }
+    if before.definition != after.definition ||
+      before.varchar_length != after.varchar_length {
       return Some({
         ..location,
         detail: field + " 的列定义包含空值约束以外的变化。",

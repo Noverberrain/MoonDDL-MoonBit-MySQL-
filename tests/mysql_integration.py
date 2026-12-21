@@ -72,6 +72,22 @@ class MySQLIntegration(unittest.TestCase):
         mysql("DROP TABLE IF EXISTS orders;\n" + read_sql("schema.sql"))
         self.addCleanup(mysql, "DROP TABLE IF EXISTS orders;")
 
+    def test_varchar_shrink_checks_characters_before_migration(self):
+        migration = "shrink-varchar.sql"
+        query = query_for(migration)
+        mysql(
+            "INSERT INTO orders (id, legacy_note) VALUES "
+            "(1, '一二三四五六七八'), (2, '一二三四五六七八九'), "
+            "(3, NULL), (4, '123456789'), (5, 'short');"
+        )
+        self.assertEqual(mysql(query), "2")
+        alter = "SET SESSION sql_mode = 'STRICT_ALL_TABLES';\n" + read_sql(migration)
+        mysql(alter, expected_error=1406)
+        mysql("UPDATE orders SET legacy_note = 'fixed' WHERE id IN (2, 4);")
+        self.assertEqual(mysql(query), "0")
+        mysql(alter)
+        self.assertEqual(mysql("SELECT legacy_note FROM orders WHERE id = 1;"), "一二三四五六七八")
+
     def test_duplicate_detection_and_repaired_data(self):
         mysql(read_sql("duplicates.sql"))
         query = query_for("add-unique.sql")
