@@ -6,7 +6,7 @@ MoonDDL 是一个用 MoonBit 编写的 MySQL 迁移预检 CLI。把迁移前的�
 
 ### Windows x64 二进制
 
-将 `MoonDDL-0.1.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证和订单样例。
+将 `MoonDDL-0.2.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证和订单样例。
 
 ```powershell
 .\moon-ddl.exe --help
@@ -18,6 +18,15 @@ MoonDDL 是一个用 MoonBit 编写的 MySQL 迁移预检 CLI。把迁移前的�
 ```powershell
 .\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/add-unique.sql > report.md
 ```
+
+v0.2.0 新增列重命名和 VARCHAR 缩短预检。解压后可直接运行以下两个样例，无需安装 MoonBit 或 MySQL。
+
+```powershell
+.\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/rename-column.sql
+.\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/shrink-required.sql
+```
+
+第一个样例报告 `DDL006`，提示检查旧列名的引用。第二个样例在同一行给出 `DDL007` 和 `DDL002`，分别提供超长记录和空值的计数查询。工具只生成 SQL，实际计数需要在数据库中执行查询获得。
 
 ### 从源码运行
 
@@ -57,7 +66,7 @@ JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unan
 
 ## 支持范围
 
-首版面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。
+v0.2.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。
 
 | 编号 | 迁移变更 | 输出 |
 | --- | --- | --- |

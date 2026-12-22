@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import re
 import subprocess
+import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -26,9 +27,14 @@ def mysql(sql, expected_error=None):
         "--skip-column-names",
         DATABASE,
     ]
-    result = subprocess.run(
-        command, input=sql, text=True, encoding="utf-8", capture_output=True, check=False
-    )
+    # Give mysql a complete, seekable UTF-8 batch. On Windows its stdin
+    # pipe occasionally yielded no output for a COUNT query despite exit 0.
+    with tempfile.TemporaryFile() as batch:
+        batch.write(sql.encode("utf-8") + b"\n")
+        batch.seek(0)
+        result = subprocess.run(
+            command, stdin=batch, text=True, encoding="utf-8", capture_output=True, check=False
+        )
     if expected_error is None:
         if result.returncode:
             raise AssertionError(result.stderr)
