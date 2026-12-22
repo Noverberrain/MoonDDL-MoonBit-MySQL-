@@ -1,0 +1,1 @@
+ALTER TABLE orders MODIFY COLUMN legacy_note VARCHAR(8) NOT NULL;

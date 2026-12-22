@@ -72,6 +72,23 @@ class MySQLIntegration(unittest.TestCase):
         mysql("DROP TABLE IF EXISTS orders;\n" + read_sql("schema.sql"))
         self.addCleanup(mysql, "DROP TABLE IF EXISTS orders;")
 
+    def test_shrink_and_require_checks_both_failure_modes(self):
+        migration = "shrink-required.sql"
+        length, nulls = report_queries(report(migration))
+        mysql("INSERT INTO orders (id, legacy_note) VALUES (1, '123456789'), (2, NULL), (3, '12345678');")
+        self.assertEqual((mysql(length), mysql(nulls)), ("1", "1"))
+        alter = "SET SESSION sql_mode = 'STRICT_ALL_TABLES';\n" + read_sql(migration)
+        mysql("UPDATE orders SET legacy_note = 'fixed' WHERE id = 1;")
+        self.assertEqual((mysql(length), mysql(nulls)), ("0", "1"))
+        mysql(alter, expected_error=1265)
+        mysql("UPDATE orders SET legacy_note = 'ok' WHERE id = 2;")
+        mysql("UPDATE orders SET legacy_note = '123456789' WHERE id = 1;")
+        self.assertEqual((mysql(length), mysql(nulls)), ("1", "0"))
+        mysql(alter, expected_error=1406)
+        mysql("UPDATE orders SET legacy_note = 'fixed' WHERE id = 1;")
+        self.assertEqual((mysql(length), mysql(nulls)), ("0", "0"))
+        mysql(alter)
+
     def test_varchar_shrink_checks_characters_before_migration(self):
         migration = "shrink-varchar.sql"
         query = query_for(migration)

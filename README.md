@@ -92,7 +92,9 @@ JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unan
 
 [重命名列样例](examples/orders/rename-column.sql)将 `legacy_note` 改名为 `order_note`。源列缺失、目标列名已占用、仅更改大小写或同一语句中其他子句引用新旧列名时，报告标为 `DDL000`。应用代码和数据库对象中的引用需要人工核对。
 
-[缩短字段样例](examples/orders/shrink-varchar.sql)将订单备注从 `VARCHAR(255)` 缩短到 `VARCHAR(8)`。核查 SQL 使用 `CHAR_LENGTH` 统计超过 8 个字符的记录，中文按字符计数，恰好 8 个字符和 `NULL` 均排除。长度与空值约束、排序规则等属性一起变化时，整条语句标为 `DDL000`。
+[缩短字段样例](examples/orders/shrink-varchar.sql)将订单备注从 `VARCHAR(255)` 缩短到 `VARCHAR(8)`。核查 SQL 使用 `CHAR_LENGTH` 统计超过 8 个字符的记录，中文按字符计数，恰好 8 个字符和 `NULL` 均排除。
+
+[缩短并设为非空](examples/orders/shrink-required.sql)在同一个 `MODIFY` 中将可空列缩短为 `VARCHAR(8) NOT NULL`。同一位置会依次列出 `DDL007`（超长）和 `DDL002`（空值），请分别核查两项计数。缩短时同时放宽非空约束、修改排序规则或其他属性仍标为 `DDL000`。
 
 ## 多子句迁移
 

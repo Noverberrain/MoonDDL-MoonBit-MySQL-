@@ -137,6 +137,17 @@ class CliIntegration(unittest.TestCase):
                 self.assertIn(f":1 · {code}\n", markdown.stdout)
 
 
+    def test_two_checks_share_the_modify_line(self):
+        result = self.check_sql(
+            "ALTER TABLE orders\n MODIFY legacy_note VARCHAR(8) NOT NULL,\n ADD UNIQUE (payment_no);",
+            "--format", "json", "--fail-on-findings",
+        )
+        self.assertEqual(result.returncode, 1)
+        report = json.loads(result.stdout)
+        self.assertEqual(report["summary"], {"needs_review": 3, "unanalyzed": 0})
+        self.assertEqual([(f["line"], f["code"]) for f in report["findings"]],
+                         [(2, "DDL007"), (2, "DDL002"), (3, "DDL001")])
+
     def test_combined_alter_gate_keeps_clause_locations(self):
         result = self.check_sql(
             "ALTER TABLE orders\n ADD UNIQUE (payment_no),\n DROP COLUMN legacy_note;",

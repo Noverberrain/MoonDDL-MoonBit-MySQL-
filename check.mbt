@@ -199,60 +199,66 @@ fn check_change(
   table_name : String,
   table : Table,
   location : Finding,
-) -> Finding? {
+) -> Array[Finding] {
   let column = match change {
     Unique(columns, _) =>
-      return Some(check_unique(columns, table_name, table, location))
+      return [check_unique(columns, table_name, table, location)]
     DropTable =>
-      return Some({
-        ..location,
-        rule: RemoveTable,
-        detail: "表 \{table_name} 及其数据将被删除。请核对应用引用、外键依赖、数据保留要求及恢复方案。",
-      })
+      return [
+        {
+          ..location,
+          rule: RemoveTable,
+          detail: "表 \{table_name} 及其数据将被删除。请核对应用引用、外键依赖、数据保留要求及恢复方案。",
+        },
+      ]
     TruncateTable =>
-      return Some({
-        ..location,
-        rule: EmptyTable,
-        detail: "表 " +
-        table_name +
-        " 的全部数据将被清空，表定义保留。请核对外键依赖、数据恢复方案及自增序列重置的影响（如适用）。",
-      })
+      return [
+        {
+          ..location,
+          rule: EmptyTable,
+          detail: "表 " +
+          table_name +
+          " 的全部数据将被清空，表定义保留。请核对外键依赖、数据恢复方案及自增序列重置的影响（如适用）。",
+        },
+      ]
     Modify(column, _) | DropColumn(column) | RenameColumn(column, _) => column
   }
   let field = table_name + "." + column
   guard table.columns.get(column.to_lower()) is Some(before) else {
-    return Some({
-      ..location,
-      detail: "基线中缺少字段 " + field + "。",
-    })
+    return [{ ..location, detail: "基线中缺少字段 " + field + "。", }]
   }
   if change is RenameColumn(_, target) {
     if table.columns.contains(target.to_lower()) {
-      return Some({
-        ..location,
-        detail: "目标列名 " +
-        target +
-        " 已存在或与原名仅大小写不同，请人工复核。",
-      })
+      return [
+        {
+          ..location,
+          detail: "目标列名 " +
+          target +
+          " 已存在或与原名仅大小写不同，请人工复核。",
+        },
+      ]
     }
-    return Some({
-      ..location,
-      rule: ReviewColumnRename,
-      detail: field +
-      " 将重命名为 " +
-      target +
-      "。请核对应用 SQL、MyBatis 映射、视图和存储程序中的旧列名。",
-    })
+    return [
+      {
+        ..location,
+        rule: ReviewColumnRename,
+        detail: field +
+        " 将重命名为 " +
+        target +
+        "。请核对应用 SQL、MyBatis 映射、视图和存储程序中的旧列名。",
+      },
+    ]
   }
   if change is Modify(_, after) {
+    let findings = []
+    let table_sql = quoted_identifier(table_name)
+    let column_sql = quoted_identifier(column)
     if before.varchar_length is Some(old_size) &&
       after.varchar_length is Some(new_size) &&
       new_size < old_size &&
-      before.nullable == after.nullable &&
+      (before.nullable || !after.nullable) &&
       before.definition == after.definition {
-      let table_sql = quoted_identifier(table_name)
-      let column_sql = quoted_identifier(column)
-      return Some({
+      findings.push({
         ..location,
         rule: ShrinkVarchar,
         detail: field +
@@ -261,34 +267,36 @@ fn check_change(
           "SELECT COUNT(*) AS over_limit_count\nFROM \{table_sql}\nWHERE CHAR_LENGTH(\{column_sql}) > \{new_size};",
         ),
       })
-    }
-    if before.definition != after.definition ||
+    } else if before.definition != after.definition ||
       before.varchar_length != after.varchar_length {
-      return Some({
+      return [
+        {
+          ..location,
+          detail: field + " 的列定义包含空值约束以外的变化。",
+        },
+      ]
+    }
+    if before.nullable && !after.nullable {
+      findings.push({
         ..location,
-        detail: field + " 的列定义包含空值约束以外的变化。",
+        rule: RequireNotNull,
+        detail: field +
+        " 改为 NOT NULL。请核对历史数据中的空值。",
+        query: Some(
+          "SELECT COUNT(*) AS null_count\nFROM \{table_sql}\nWHERE \{column_sql} IS NULL;",
+        ),
       })
     }
-    if !before.nullable || after.nullable {
-      return None
-    }
-    let table_sql = quoted_identifier(table_name)
-    let column_sql = quoted_identifier(column)
-    Some({
-      ..location,
-      rule: RequireNotNull,
-      detail: field + " 改为 NOT NULL。请核对历史数据中的空值。",
-      query: Some(
-        "SELECT COUNT(*) AS null_count\nFROM \{table_sql}\nWHERE \{column_sql} IS NULL;",
-      ),
-    })
+    findings
   } else {
-    Some({
-      ..location,
-      rule: RemoveColumn,
-      detail: field +
-      " 将被删除。请核对 Java 实体、MyBatis XML 和其他读写方。",
-    })
+    [
+      {
+        ..location,
+        rule: RemoveColumn,
+        detail: field +
+        " 将被删除。请核对 Java 实体、MyBatis XML 和其他读写方。",
+      },
+    ]
   }
 }
 
@@ -342,8 +350,8 @@ fn check_statement(
   let findings = []
   for entry in changes {
     let (line, change) = entry
-    if check_change(change, table_name, table, { ..location, line, })
-      is Some(finding) {
+    for
+      finding in check_change(change, table_name, table, { ..location, line, }) {
       if combined && finding.rule == Unanalyzed {
         return [
           {

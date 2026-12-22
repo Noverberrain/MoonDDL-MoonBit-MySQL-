@@ -48,7 +48,7 @@ test "already required fields including primary-key columns need no null check" 
 test "changed type and collation are not evaluated against the old column" {
   for
     migration in [
-      "ALTER TABLE orders MODIFY payment_no VARCHAR(32) NOT NULL;", "ALTER TABLE orders MODIFY payment_no VARCHAR(64) COLLATE utf8mb4_bin NOT NULL;",
+      "ALTER TABLE orders MODIFY payment_no CHAR(32) NOT NULL;", "ALTER TABLE orders MODIFY payment_no VARCHAR(64) COLLATE utf8mb4_bin NOT NULL;",
     ] {
     let report = review_migration(migration)
     assert_true(report.contains("待核查 0 项，未分析 1 项"))
@@ -78,11 +78,38 @@ test "varchar shrink works with independent clauses and non-null columns" {
 }
 
 ///|
+test "one MODIFY can require both length and null checks" {
+  let report = review_migration(
+    "ALTER TABLE orders MODIFY payment_no VARCHAR(8) NOT NULL;",
+  )
+  assert_true(report.contains("待核查 2 项，未分析 0 项"))
+  assert_true(report.contains("migration.sql:1 · DDL007"))
+  assert_true(report.contains("migration.sql:1 · DDL002"))
+  assert_true(report.contains("CHAR_LENGTH(`payment_no`) > 8"))
+  assert_true(report.contains("WHERE `payment_no` IS NULL"))
+}
+
+///|
+test "unsupported changes discard both probes" {
+  let report = review_migration(
+    "ALTER TABLE orders MODIFY payment_no VARCHAR(8) NOT NULL, DROP COLUMN missing;",
+  )
+  assert_true(report.contains("待核查 0 项，未分析 1 项"))
+  assert_false(report.contains("SELECT"))
+  let relaxed = review_migration(
+    "ALTER TABLE orders MODIFY payment_no VARCHAR(8) NULL;",
+    schema="CREATE TABLE orders (payment_no VARCHAR(64) NOT NULL);",
+  )
+  assert_true(relaxed.contains("DDL000"))
+  assert_false(relaxed.contains("SELECT"))
+}
+
+///|
 test "reject invalid widths and mixed attribute changes without partial probes" {
   for
     definition in [
-      "VARCHAR(8) NOT NULL", "VARCHAR(8) COLLATE utf8mb4_bin", "VARCHAR(8) DEFAULT 'abc'",
-      "VARCHAR(999999999999999)", "VARCHAR(8x)", "CHAR(8)",
+      "VARCHAR(8) NOT NULL COLLATE utf8mb4_bin", "VARCHAR(8) COLLATE utf8mb4_bin",
+      "VARCHAR(8) DEFAULT 'abc'", "VARCHAR(999999999999999)", "VARCHAR(8x)", "CHAR(8)",
     ] {
     let report = review_migration(
       "ALTER TABLE orders MODIFY payment_no " + definition + ";",
@@ -388,7 +415,7 @@ test "combined ALTER suppresses partial results for unsupported or unknown chang
   for
     statement in [
       "ALTER TABLE orders ADD UNIQUE (payment_no), ADD COLUMN notes VARCHAR(32);",
-      "ALTER TABLE orders ADD UNIQUE (payment_no), DROP COLUMN missing;", "ALTER TABLE orders ADD UNIQUE (id), MODIFY payment_no VARCHAR(32) NOT NULL;",
+      "ALTER TABLE orders ADD UNIQUE (payment_no), DROP COLUMN missing;", "ALTER TABLE orders ADD UNIQUE (id), MODIFY payment_no CHAR(32) NOT NULL;",
     ] {
     let report = review_migration(statement)
     assert_true(report.contains("待核查 0 项，未分析 1 项"))
