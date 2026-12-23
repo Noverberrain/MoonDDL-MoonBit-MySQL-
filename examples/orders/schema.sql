@@ -1,6 +1,7 @@
 CREATE TABLE orders (
   id BIGINT NOT NULL,
   merchant_id BIGINT DEFAULT NULL,
+  amount DECIMAL(9,4) DEFAULT NULL,
   payment_no VARCHAR(64) DEFAULT NULL,
   legacy_note VARCHAR(255) DEFAULT NULL,
   PRIMARY KEY (id)

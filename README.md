@@ -78,6 +78,7 @@ v0.2.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TAB
 | `DDL006` | `RENAME COLUMN old_name TO new_name` | 列出新旧列名，提示复核应用 SQL、MyBatis 映射、视图和存储程序 |
 | `DDL007` | `MODIFY [COLUMN]` 缩短 `VARCHAR` | 统计字符数超过新上限的记录 |
 | `DDL008` | `MODIFY [COLUMN]` 缩小整数取值范围或改变符号导致部分值越界 | 统计目标类型无法容纳的非空记录 |
+| `DDL009` | `MODIFY [COLUMN]` 缩减 `DECIMAL` 整数位或小数位 | 分别统计越界和仅因舍入改变数值的记录 |
 | `DDL000` | 未分析 | 标出需要人工复核的位置和原因 |
 
 超出上述规则的类型转换、排序规则变化或其他列属性变化转为人工复核。多表删除、跨库表名、临时表删除、前缀索引、表达式索引、带额外选项的建索引语句和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更可能改变结构或数据，后续对该表的检查转为人工复核。前序语句影响范围未知时，后续检查统一转为人工复核。
@@ -123,6 +124,25 @@ WHERE `merchant_id` < -2147483648 OR `merchant_id` > 2147483647;
 ```
 
 支持 [MySQL 8.4 整数类型](https://dev.mysql.com/doc/refman/8.4/en/integer-types.html)中的 `TINYINT`、`SMALLINT`、`MEDIUMINT`、`INT`（含 `INTEGER`）和 `BIGINT`，区分有符号和无符号。只检查源类型可能越过的边界。例如 `INT` 改为 `BIGINT UNSIGNED` 只查负数。`INT(11)` 等显示宽度、`ZEROFILL`、纯扩容以及缩减时同时放宽非空约束或改变其他属性，仍按 `DDL000` 人工复核。
+
+## DECIMAL 精度和小数位预检（源码版）
+
+`DDL009` 尚未包含在 v0.2.0 的 Windows 发行包中。[订单金额样例](examples/orders/narrow-decimal.sql)把 `amount` 从 `DECIMAL(9,4)` 改为 `DECIMAL(5,2)`。在仓库根目录运行以下命令。
+
+```sh
+moon run --target native cmd/moon-ddl -- check --schema examples/orders/schema.sql --migration examples/orders/narrow-decimal.sql
+```
+
+对于 `DECIMAL(M,D)`，整数部分最多占 `M-D` 位。报告按实际缩减的位数生成一条只读查询，只返回可能受影响的计数列。
+
+| 计数列 | 统计范围 | 样例中的金额 |
+| --- | --- | --- |
+| `out_of_range_count` | 目标类型无法容纳，含舍入进位后越界 | `1000.0000`、`999.9950`、`-999.9950` |
+| `rounded_count` | 能存入目标类型，但数值会改变 | `999.9949` 变为 `999.99`，`-1.2350` 变为 `-1.24` |
+
+两项计数互不重叠，`999.9900` 和 `NULL` 均不计入。即使越界数为零，仍需确认业务能否接受舍入。若同时改为 `NOT NULL`，另列 `DDL002`。
+
+支持 `DECIMAL`、`DEC` 和 `NUMERIC`，省略参数时按 `(10,0)` 处理，只写精度时小数位默认为 0。精度为 1 至 65，小数位为 0 至 30 且不能超过精度。跨类型转换、纯扩容、缩减时同时更改符号或其他属性、放宽非空约束仍按 `DDL000` 复核。参见 MySQL 8.4 的[定点数定义](https://dev.mysql.com/doc/refman/8.4/en/precision-math-decimal-characteristics.html)和[舍入规则](https://dev.mysql.com/doc/refman/8.4/en/precision-math-rounding.html)。
 
 ## 多子句迁移
 

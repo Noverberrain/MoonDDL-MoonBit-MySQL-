@@ -78,6 +78,37 @@ class MySQLIntegration(unittest.TestCase):
         mysql("DROP TABLE IF EXISTS orders;\n" + read_sql("schema.sql"))
         self.addCleanup(mysql, "DROP TABLE IF EXISTS orders;")
 
+    def test_decimal_carry_and_rounding_are_disjoint(self):
+        migration = "narrow-decimal.sql"
+        query = query_for(migration)
+        self.assertEqual(mysql(query), "0\t0")
+        mysql("INSERT INTO orders (id, amount) VALUES "
+              "(1, 999.9949), (2, -999.9949), (3, 999.9950), (4, -999.9950), "
+              "(5, 1000.0000), (6, 999.9900), (7, NULL), (8, 0), "
+              "(9, 1.2350), (10, -1.2350);")
+        self.assertEqual(mysql(query), "3\t4")
+        alter = "SET SESSION sql_mode = 'STRICT_ALL_TABLES';\n" + read_sql(migration)
+        mysql(alter, expected_error=1264)
+        mysql("DELETE FROM orders WHERE id IN (3, 4, 5);")
+        self.assertEqual(mysql(query), "0\t4")
+        mysql(alter)
+        self.assertEqual(mysql("SELECT amount FROM orders ORDER BY id;").splitlines(),
+                         ["999.99", "-999.99", "999.99", "NULL", "0.00", "1.24", "-1.24"])
+
+    def test_decimal_boundaries_at_maximum_precision(self):
+        schema = "CREATE TABLE orders (amount DECIMAL(65,30));"
+        alter = "ALTER TABLE orders MODIFY amount DECIMAL(64,29);"
+        with tempfile.TemporaryDirectory() as tmp:
+            examples = Path(tmp)
+            (examples / "schema.sql").write_text(schema, encoding="utf-8")
+            (examples / "decimal.sql").write_text(alter, encoding="utf-8")
+            query, = report_queries(report("decimal.sql", examples))
+        mysql("DROP TABLE orders;\n" + schema)
+        prefix = "9" * 35 + "." + "9" * 29
+        mysql(f"INSERT INTO orders VALUES ({prefix}0), ({prefix}4), (-{prefix}5);")
+        self.assertEqual(mysql(query), "1\t1")
+        mysql("SET SESSION sql_mode = 'STRICT_ALL_TABLES';\n" + alter, expected_error=1264)
+
     def test_integer_narrowing_matches_strict_mysql(self):
         migration = "narrow-integer.sql"
         query = query_for(migration)
@@ -219,7 +250,7 @@ class MySQLIntegration(unittest.TestCase):
             "SELECT COLUMN_NAME FROM information_schema.COLUMNS "
             "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' ORDER BY ORDINAL_POSITION;"
         )
-        self.assertEqual(columns.splitlines(), ["id", "merchant_id", "payment_no"])
+        self.assertEqual(columns.splitlines(), ["id", "merchant_id", "amount", "payment_no"])
         self.assertEqual(mysql("SELECT payment_no FROM orders WHERE id = 1;"), "PAY-1")
 
 

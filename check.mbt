@@ -20,6 +20,7 @@ priv enum FindingRule {
   ReviewColumnRename
   ShrinkVarchar
   NarrowInteger
+  NarrowDecimal
 }
 
 ///|
@@ -303,7 +304,21 @@ fn check_change(
           "SELECT COUNT(*) AS out_of_range_count\nFROM \{table_sql}\nWHERE \{condition};",
         ),
       })
-    } else if before.integer != after.integer ||
+    } else if before.decimal is Some(source) &&
+      after.decimal is Some(target) &&
+      before.definition == after.definition &&
+      (before.nullable || !after.nullable) &&
+      decimal_check(source, target, table_sql, column_sql)
+      is Some((risk, query)) {
+      findings.push({
+        ..location,
+        rule: NarrowDecimal,
+        detail: field +
+        " 从 DECIMAL(\{source.precision},\{source.scale}) 改为 DECIMAL(\{target.precision},\{target.scale})。请核对\{risk}。",
+        query: Some(query),
+      })
+    } else if before.decimal != after.decimal ||
+      before.integer != after.integer ||
       before.definition != after.definition ||
       before.varchar_length != after.varchar_length {
       return [

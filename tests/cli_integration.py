@@ -123,6 +123,7 @@ class CliIntegration(unittest.TestCase):
             ("TRUNCATE TABLE orders;", "DDL005"),
             ("ALTER TABLE orders MODIFY legacy_note VARCHAR(8);", "DDL007"),
             ("ALTER TABLE orders MODIFY merchant_id INT;", "DDL008"),
+            ("ALTER TABLE orders MODIFY amount DECIMAL(5,2);", "DDL009"),
             ("ALTER TABLE orders RENAME COLUMN legacy_note TO order_note;", "DDL006"),
             ("ALTER TABLE orders ADD INDEX (payment_no);", "DDL000"),
             ("DROP TABLE IF EXISTS missing;", "DDL000"),
@@ -137,6 +138,19 @@ class CliIntegration(unittest.TestCase):
                 self.assertEqual(finding["code"], code)
                 self.assertIn(f":1 · {code}\n", markdown.stdout)
 
+
+    def test_decimal_rounding_and_not_null_share_the_modify_line(self):
+        result = self.check_sql(
+            "ALTER TABLE orders\n MODIFY amount DECIMAL(5,2) NOT NULL,\n DROP legacy_note;",
+            "--format", "json", "--fail-on-findings",
+        )
+        self.assertEqual(result.returncode, 1)
+        findings = json.loads(result.stdout)["findings"]
+        self.assertEqual([(f["line"], f["code"]) for f in findings],
+                         [(2, "DDL009"), (2, "DDL002"), (3, "DDL003")])
+        self.assertIn("out_of_range_count", findings[0]["query"])
+        self.assertIn("rounded_count", findings[0]["query"])
+        self.assertIn("IS NULL", findings[1]["query"])
 
     def test_integer_range_matrix(self):
         ranges = {}

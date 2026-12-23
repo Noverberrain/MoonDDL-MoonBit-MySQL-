@@ -1,0 +1,1 @@
+ALTER TABLE orders MODIFY COLUMN amount DECIMAL(5,2);

@@ -3,6 +3,7 @@ priv struct Column {
   nullable : Bool
   varchar_length : Int32?
   integer : IntegerType?
+  decimal : DecimalType?
   definition : Array[String]
 }
 
@@ -125,18 +126,26 @@ fn integer_type(tokens : ArrayView[Token]) -> IntegerType? {
 
 ///|
 fn varchar_size(tokens : ArrayView[Token]) -> Int32? {
-  guard symbol(tokens, 1, "(") &&
-    symbol(tokens, 3, ")") &&
-    tokens[2].kind == Word else {
+  guard symbol(tokens, 1, "(") && symbol(tokens, 3, ")") else { return None }
+  size_literal(tokens, 2, 65535)
+}
+
+///|
+fn size_literal(
+  tokens : ArrayView[Token],
+  index : Int32,
+  limit : Int32,
+) -> Int32? {
+  guard tokens.get(index) is Some(token) && token.kind == Word else {
     return None
   }
   let mut size = 0
-  for digit in tokens[2].text {
+  for digit in token.text {
     if digit < '0' || digit > '9' {
       return None
     }
     size = size * 10 + (digit.to_int() - '0'.to_int())
-    if size > 65535 {
+    if size > limit {
       return None
     }
   }
@@ -154,12 +163,20 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
     None
   }
   let integer = integer_type(tokens)
+  let (decimal, type_end) = if first.is_word("DECIMAL") ||
+    first.is_word("NUMERIC") ||
+    first.is_word("DEC") {
+    guard decimal_type(tokens) is Some((spec, end)) else { return None }
+    (Some(spec), end)
+  } else {
+    (None, 0)
+  }
   let definition = []
   let mut nullable = true
   let mut seen_nullability = false
   let mut default_null = false
   let mut depth = 0
-  // Compare integer type and signedness independently of the remaining attributes.
+  // Compare numeric types independently of the remaining attributes.
   let mut i = if integer is Some(_) {
     if keyword(tokens, 1, "SIGNED") || keyword(tokens, 1, "UNSIGNED") {
       2
@@ -167,7 +184,7 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
       1
     }
   } else {
-    0
+    type_end
   }
   while i < tokens.length() {
     let token = tokens[i]
@@ -225,7 +242,7 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
   if default_null && !nullable {
     return None
   }
-  Some({ nullable, varchar_length, integer, definition, })
+  Some({ nullable, varchar_length, integer, decimal, definition, })
 }
 
 ///|
