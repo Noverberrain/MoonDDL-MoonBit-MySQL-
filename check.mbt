@@ -19,6 +19,7 @@ priv enum FindingRule {
   EmptyTable
   ReviewColumnRename
   ShrinkVarchar
+  NarrowInteger
 }
 
 ///|
@@ -194,6 +195,27 @@ fn check_unique(
 }
 
 ///|
+fn integer_overflow_condition(
+  before : IntegerType,
+  after : IntegerType,
+  column : String,
+) -> String? {
+  let conditions = []
+  if !before.unsigned && (after.unsigned || after.bits < before.bits) {
+    conditions.push(column + " < " + after.lower)
+  }
+  if after.bits < before.bits ||
+    (after.bits == before.bits && before.unsigned && !after.unsigned) {
+    conditions.push(column + " > " + after.upper)
+  }
+  if conditions.is_empty() {
+    None
+  } else {
+    Some(conditions.join(" OR "))
+  }
+}
+
+///|
 fn check_change(
   change : Change,
   table_name : String,
@@ -267,7 +289,22 @@ fn check_change(
           "SELECT COUNT(*) AS over_limit_count\nFROM \{table_sql}\nWHERE CHAR_LENGTH(\{column_sql}) > \{new_size};",
         ),
       })
-    } else if before.definition != after.definition ||
+    } else if before.integer is Some(source) &&
+      after.integer is Some(target) &&
+      before.definition == after.definition &&
+      (before.nullable || !after.nullable) &&
+      integer_overflow_condition(source, target, column_sql) is Some(condition) {
+      findings.push({
+        ..location,
+        rule: NarrowInteger,
+        detail: field +
+        " 从 \{source.name} 改为 \{target.name}。请核对超出目标范围 [\{target.lower}, \{target.upper}] 的历史数据。",
+        query: Some(
+          "SELECT COUNT(*) AS out_of_range_count\nFROM \{table_sql}\nWHERE \{condition};",
+        ),
+      })
+    } else if before.integer != after.integer ||
+      before.definition != after.definition ||
       before.varchar_length != after.varchar_length {
       return [
         {

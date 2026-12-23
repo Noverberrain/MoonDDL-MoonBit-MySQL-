@@ -43,14 +43,14 @@ def mysql(sql, expected_error=None):
     return result.stdout.strip()
 
 
-def report(migration):
+def report(migration, examples=Path("examples/orders")):
     command = [os.environ["MOONDDL_BIN"]] if "MOONDDL_BIN" in os.environ else [
         "moon", "run", "--target", "native", "cmd/moon-ddl", "--"
     ]
     return subprocess.check_output(
         command + [
-            "check", "--schema", "examples/orders/schema.sql",
-            "--migration", f"examples/orders/{migration}",
+            "check", "--schema", (examples / "schema.sql").as_posix(),
+            "--migration", (examples / migration).as_posix(),
         ],
         cwd=ROOT, encoding="utf-8",
     )
@@ -77,6 +77,45 @@ class MySQLIntegration(unittest.TestCase):
     def setUp(self):
         mysql("DROP TABLE IF EXISTS orders;\n" + read_sql("schema.sql"))
         self.addCleanup(mysql, "DROP TABLE IF EXISTS orders;")
+
+    def test_integer_narrowing_matches_strict_mysql(self):
+        migration = "narrow-integer.sql"
+        query = query_for(migration)
+        mysql("INSERT INTO orders (id, merchant_id) VALUES "
+              "(1, -2147483649), (2, -2147483648), (3, 2147483647), "
+              "(4, 2147483648), (5, NULL), (6, 0);")
+        alter = "SET SESSION sql_mode = 'STRICT_ALL_TABLES';\n" + read_sql(migration)
+        self.assertEqual(mysql(query), "2")
+        mysql(alter, expected_error=1264)
+        mysql("UPDATE orders SET merchant_id = 0 WHERE id = 1;")
+        self.assertEqual(mysql(query), "1")
+        mysql(alter, expected_error=1264)
+        mysql("UPDATE orders SET merchant_id = 0 WHERE id = 4;")
+        self.assertEqual(mysql(query), "0")
+        mysql(alter)
+        self.assertEqual(mysql("SELECT MIN(merchant_id), MAX(merchant_id), "
+                               "SUM(merchant_id IS NULL) FROM orders;"),
+                         "-2147483648\t2147483647\t1")
+
+    def test_unsigned_bigint_to_signed_keeps_exact_boundary(self):
+        schema = read_sql("schema.sql").replace("merchant_id BIGINT", "merchant_id BIGINT UNSIGNED")
+        alter = "ALTER TABLE orders MODIFY merchant_id BIGINT;"
+        with tempfile.TemporaryDirectory() as tmp:
+            examples = Path(tmp)
+            (examples / "schema.sql").write_text(schema, encoding="utf-8")
+            (examples / "signed.sql").write_text(alter, encoding="utf-8")
+            query, = report_queries(report("signed.sql", examples))
+        mysql("DROP TABLE orders;\n" + schema)
+        mysql("INSERT INTO orders (id, merchant_id) VALUES "
+              "(1, 9223372036854775807), (2, 9223372036854775808), "
+              "(3, 18446744073709551615), (4, NULL);")
+        strict = "SET SESSION sql_mode = 'STRICT_ALL_TABLES';\n" + alter
+        self.assertEqual(mysql(query), "2")
+        mysql(strict, expected_error=1264)
+        mysql("UPDATE orders SET merchant_id = 0 WHERE id IN (2, 3);")
+        self.assertEqual(mysql(query), "0")
+        mysql(strict)
+        self.assertEqual(mysql("SELECT MAX(merchant_id) FROM orders;"), "9223372036854775807")
 
     def test_shrink_and_require_checks_both_failure_modes(self):
         migration = "shrink-required.sql"

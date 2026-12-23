@@ -77,9 +77,10 @@ v0.2.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TAB
 | `DDL005` | `TRUNCATE [TABLE]` | 提示清空表数据，复核外键依赖、恢复方案及自增序列重置的影响 |
 | `DDL006` | `RENAME COLUMN old_name TO new_name` | 列出新旧列名，提示复核应用 SQL、MyBatis 映射、视图和存储程序 |
 | `DDL007` | `MODIFY [COLUMN]` 缩短 `VARCHAR` | 统计字符数超过新上限的记录 |
+| `DDL008` | `MODIFY [COLUMN]` 缩小整数取值范围或改变符号导致部分值越界 | 统计目标类型无法容纳的非空记录 |
 | `DDL000` | 未分析 | 标出需要人工复核的位置和原因 |
 
-同时改变列类型、排序规则或其他列属性时转为人工复核。多表删除、跨库表名、临时表删除、前缀索引、表达式索引、带额外选项的建索引语句和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更可能改变结构或数据，后续对该表的检查转为人工复核。前序语句影响范围未知时，后续检查统一转为人工复核。
+超出上述规则的类型转换、排序规则变化或其他列属性变化转为人工复核。多表删除、跨库表名、临时表删除、前缀索引、表达式索引、带额外选项的建索引语句和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更可能改变结构或数据，后续对该表的检查转为人工复核。前序语句影响范围未知时，后续检查统一转为人工复核。
 
 报告基于文件内容提出核查任务。查询结果取决于执行时数据库里的数据。CI 可以把报告追加到 `$GITHUB_STEP_SUMMARY`，供审查迁移 PR 时查看。
 
@@ -104,6 +105,24 @@ v0.2.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TAB
 [缩短字段样例](examples/orders/shrink-varchar.sql)将订单备注从 `VARCHAR(255)` 缩短到 `VARCHAR(8)`。核查 SQL 使用 `CHAR_LENGTH` 统计超过 8 个字符的记录，中文按字符计数，恰好 8 个字符和 `NULL` 均排除。
 
 [缩短并设为非空](examples/orders/shrink-required.sql)在同一个 `MODIFY` 中将可空列缩短为 `VARCHAR(8) NOT NULL`。同一位置会依次列出 `DDL007`（超长）和 `DDL002`（空值），请分别核查两项计数。缩短时同时放宽非空约束、修改排序规则或其他属性仍标为 `DDL000`。
+
+## 整数范围预检（源码版）
+
+`DDL008` 尚未包含在 v0.2.0 的 Windows 发行包中。[整数缩减样例](examples/orders/narrow-integer.sql)将订单表的 `merchant_id` 从 `BIGINT` 改为 `INT`。在仓库根目录运行以下命令。
+
+```sh
+moon run --target native cmd/moon-ddl -- check --schema examples/orders/schema.sql --migration examples/orders/narrow-integer.sql
+```
+
+报告生成以下只读查询，恰好等于上下界的值和 `NULL` 均不计入。如果同一子句还将可空列改为 `NOT NULL`，报告另列 `DDL002`。
+
+```sql
+SELECT COUNT(*) AS out_of_range_count
+FROM `orders`
+WHERE `merchant_id` < -2147483648 OR `merchant_id` > 2147483647;
+```
+
+支持 [MySQL 8.4 整数类型](https://dev.mysql.com/doc/refman/8.4/en/integer-types.html)中的 `TINYINT`、`SMALLINT`、`MEDIUMINT`、`INT`（含 `INTEGER`）和 `BIGINT`，区分有符号和无符号。只检查源类型可能越过的边界。例如 `INT` 改为 `BIGINT UNSIGNED` 只查负数。`INT(11)` 等显示宽度、`ZEROFILL`、纯扩容以及缩减时同时放宽非空约束或改变其他属性，仍按 `DDL000` 人工复核。
 
 ## 多子句迁移
 

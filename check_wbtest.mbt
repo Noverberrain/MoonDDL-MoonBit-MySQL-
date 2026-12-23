@@ -57,6 +57,88 @@ test "changed type and collation are not evaluated against the old column" {
 }
 
 ///|
+test "integer narrowing preserves the exact target bounds and quoted names" {
+  let report = review_migration(
+    "ALTER TABLE orders MODIFY COLUMN `a``b` integer SIGNED COMMENT 'ref';",
+    schema="CREATE TABLE orders (`a``b` BIGINT COMMENT 'ref');",
+  )
+  assert_true(report.contains("migration.sql:1 · DDL008"))
+  assert_true(
+    report.contains("WHERE `a``b` < -2147483648 OR `a``b` > 2147483647;"),
+  )
+}
+
+///|
+test "sign changes check only the side that loses values" {
+  for
+    entry in [
+      ("BIGINT UNSIGNED", "BIGINT", "> 9223372036854775807"),
+      ("INT", "BIGINT UNSIGNED", "< 0"),
+      ("INT UNSIGNED", "MEDIUMINT", "> 8388607"),
+      ("SMALLINT UNSIGNED", "TINYINT UNSIGNED", "> 255"),
+    ] {
+    let (source, target, predicate) = entry
+    let report = review_migration(
+      "ALTER TABLE orders MODIFY n " + target + ";",
+      schema="CREATE TABLE orders (n " + source + ");",
+    )
+    assert_true(report.contains("DDL008"))
+    assert_true(report.contains("WHERE `n` " + predicate + ";"))
+  }
+}
+
+///|
+test "integer narrowing and null checks keep clause lines and suppress conflicts" {
+  let schema = "CREATE TABLE orders (n BIGINT DEFAULT NULL, old INT);"
+  let report = review_migration(
+    "ALTER TABLE orders DROP old,\n MODIFY n SMALLINT UNSIGNED NOT NULL;",
+    schema~,
+  )
+  assert_true(report.contains("待核查 3 项，未分析 0 项"))
+  assert_true(report.contains("migration.sql:2 · DDL008"))
+  assert_true(report.contains("migration.sql:2 · DDL002"))
+  assert_true(report.contains("WHERE `n` < 0 OR `n` > 65535;"))
+  let conflict = review_migration(
+    "ALTER TABLE orders MODIFY n INT, ADD UNIQUE(n);",
+    schema~,
+  )
+  assert_true(conflict.contains("DDL000"))
+  assert_false(conflict.contains("SELECT"))
+}
+
+///|
+test "unsupported integer attributes never produce a partial range check" {
+  for
+    entry in [
+      ("BIGINT", "INT DEFAULT 1"),
+      ("BIGINT NOT NULL", "INT NULL"),
+      ("BIGINT", "INT(11)"),
+      ("BIGINT ZEROFILL", "INT ZEROFILL"),
+      ("BIGINT", "DECIMAL(9,0)"),
+      ("INT", "BIGINT"),
+      ("INT UNSIGNED", "BIGINT"),
+    ] {
+    let (source, target) = entry
+    let report = review_migration(
+      "ALTER TABLE orders MODIFY n " + target + ";",
+      schema="CREATE TABLE orders (n " + source + ");",
+    )
+    assert_true(report.contains("DDL000"))
+    assert_false(report.contains("SELECT"))
+  }
+}
+
+///|
+test "integer aliases preserve nullability checks" {
+  let report = review_migration(
+    "ALTER TABLE orders MODIFY n INT NOT NULL;",
+    schema="CREATE TABLE orders (n INTEGER SIGNED);",
+  )
+  assert_true(report.contains("DDL002"))
+  assert_false(report.contains("DDL008"))
+}
+
+///|
 test "varchar shrink checks character length with the target width" {
   let report = review_migration(
     "ALTER TABLE orders MODIFY COLUMN payment_no varchar(008) NULL;",

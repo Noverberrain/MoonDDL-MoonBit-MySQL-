@@ -2,6 +2,7 @@
 priv struct Column {
   nullable : Bool
   varchar_length : Int32?
+  integer : IntegerType?
   definition : Array[String]
 }
 
@@ -76,6 +77,53 @@ fn closing_paren(tokens : ArrayView[Token], opening : Int32) -> Int32? {
 }
 
 ///|
+#derive(Eq)
+priv struct IntegerType {
+  name : String
+  bits : Int32
+  unsigned : Bool
+  lower : String
+  upper : String
+}
+
+///|
+/// Keep exact decimal SQL literals, including values beyond Int64.
+fn integer_type(tokens : ArrayView[Token]) -> IntegerType? {
+  let name = if keyword(tokens, 0, "INTEGER") {
+    "INT"
+  } else {
+    tokens[0].text.to_upper()
+  }
+  let (bits, lower, upper, unsigned_upper) = match name {
+    "TINYINT" => (8, "-128", "127", "255")
+    "SMALLINT" => (16, "-32768", "32767", "65535")
+    "MEDIUMINT" => (24, "-8388608", "8388607", "16777215")
+    "INT" => (32, "-2147483648", "2147483647", "4294967295")
+    "BIGINT" =>
+      (
+        64, "-9223372036854775808", "9223372036854775807", "18446744073709551615",
+      )
+    _ => return None
+  }
+  // Display widths and ZEROFILL require separate parsing (ZEROFILL implies UNSIGNED).
+  if symbol(tokens, 1, "(") || tokens.iter().any(t => t.is_word("ZEROFILL")) {
+    return None
+  }
+  let unsigned = keyword(tokens, 1, "UNSIGNED")
+  if unsigned {
+    Some({
+      name: name + " UNSIGNED",
+      bits,
+      unsigned,
+      lower: "0",
+      upper: unsigned_upper,
+    })
+  } else {
+    Some({ name, bits, unsigned, lower, upper, })
+  }
+}
+
+///|
 fn varchar_size(tokens : ArrayView[Token]) -> Int32? {
   guard symbol(tokens, 1, "(") &&
     symbol(tokens, 3, ")") &&
@@ -105,12 +153,22 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
   } else {
     None
   }
+  let integer = integer_type(tokens)
   let definition = []
   let mut nullable = true
   let mut seen_nullability = false
   let mut default_null = false
   let mut depth = 0
-  let mut i = 0
+  // Compare integer type and signedness independently of the remaining attributes.
+  let mut i = if integer is Some(_) {
+    if keyword(tokens, 1, "SIGNED") || keyword(tokens, 1, "UNSIGNED") {
+      2
+    } else {
+      1
+    }
+  } else {
+    0
+  }
   while i < tokens.length() {
     let token = tokens[i]
     if token.kind == ExecutableComment {
@@ -167,7 +225,7 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
   if default_null && !nullable {
     return None
   }
-  Some({ nullable, varchar_length, definition, })
+  Some({ nullable, varchar_length, integer, definition, })
 }
 
 ///|

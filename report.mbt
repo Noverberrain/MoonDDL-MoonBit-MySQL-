@@ -28,6 +28,7 @@ fn FindingRule::code(self : FindingRule) -> String {
     EmptyTable => "DDL005"
     ReviewColumnRename => "DDL006"
     ShrinkVarchar => "DDL007"
+    NarrowInteger => "DDL008"
   }
 }
 

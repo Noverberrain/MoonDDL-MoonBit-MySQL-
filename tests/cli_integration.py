@@ -122,6 +122,7 @@ class CliIntegration(unittest.TestCase):
             ("DROP TABLE orders;", "DDL004"),
             ("TRUNCATE TABLE orders;", "DDL005"),
             ("ALTER TABLE orders MODIFY legacy_note VARCHAR(8);", "DDL007"),
+            ("ALTER TABLE orders MODIFY merchant_id INT;", "DDL008"),
             ("ALTER TABLE orders RENAME COLUMN legacy_note TO order_note;", "DDL006"),
             ("ALTER TABLE orders ADD INDEX (payment_no);", "DDL000"),
             ("DROP TABLE IF EXISTS missing;", "DDL000"),
@@ -136,6 +137,39 @@ class CliIntegration(unittest.TestCase):
                 self.assertEqual(finding["code"], code)
                 self.assertIn(f":1 · {code}\n", markdown.stdout)
 
+
+    def test_integer_range_matrix(self):
+        ranges = {}
+        for name, bits in [("TINYINT", 8), ("SMALLINT", 16), ("MEDIUMINT", 24),
+                           ("INT", 32), ("BIGINT", 64)]:
+            ranges[name] = (-(1 << (bits - 1)), (1 << (bits - 1)) - 1)
+            ranges[name + " UNSIGNED"] = (0, (1 << bits) - 1)
+        with tempfile.TemporaryDirectory() as directory:
+            schema = Path(directory) / "schema.sql"
+            migration = Path(directory) / "migration.sql"
+            tables, changes, expected = [], [], []
+            for source, (low, high) in ranges.items():
+                for target, (lower, upper) in ranges.items():
+                    table = f"t{len(tables)}"
+                    tables.append(f"CREATE TABLE {table} (n {source});")
+                    changes.append(f"ALTER TABLE {table} MODIFY n {target};")
+                    terms = []
+                    if low < lower:
+                        terms.append(f"`n` < {lower}")
+                    if high > upper:
+                        terms.append(f"`n` > {upper}")
+                    if terms:
+                        query = (f"SELECT COUNT(*) AS out_of_range_count\nFROM `{table}`\n"
+                                 "WHERE " + " OR ".join(terms) + ";")
+                        expected.append((len(changes), query))
+            schema.write_text("\n".join(tables), encoding="utf-8")
+            migration.write_text("\n".join(changes), encoding="utf-8")
+            result = self.run_cli("check", "--schema", schema, "--migration", migration,
+                                  "--format", "json", "--fail-on-findings")
+            self.assertEqual(result.returncode, 1)
+            findings = json.loads(result.stdout)["findings"]
+            actual = [(f["line"], f["query"]) for f in findings if f["code"] == "DDL008"]
+            self.assertEqual(actual, expected)
 
     def test_two_checks_share_the_modify_line(self):
         result = self.check_sql(
