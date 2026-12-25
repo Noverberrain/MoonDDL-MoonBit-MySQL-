@@ -2,11 +2,20 @@
 
 MoonDDL 是一个用 MoonBit 编写的 MySQL 迁移预检 CLI。把迁移前的表结构和这次 PR 里的 SQL 交给它，就能得到一份 Markdown 报告，定位需要复核的变更，并提供可手动执行的只读查询。CLI 本身离线运行。
 
+## 第三方署名
+
+MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonbitlang/x（fs、sys）。Windows v0.2.0 构建使用的 core 版本为 `1.0.0-rc1+3c0520448`，x 版本为 `0.5.5`。随包保留以下上游署名。
+
+> This product includes software developed at
+> International Digital Economy Academy (https://www.idea.edu.cn/).
+
+请随程序保留根目录的 [NOTICE](NOTICE)（core 上游完整声明）、[LICENSE](LICENSE) 以及 [core 许可证](licenses/moonbitlang-core-LICENSE) 和 [simdutf 许可文本](licenses/simdutf-LICENSE)。
+
 ## 快速开始
 
 ### Windows x64 二进制
 
-将 `MoonDDL-0.2.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证和订单样例。
+将 `MoonDDL-0.2.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证、第三方声明和订单样例。
 
 ```powershell
 .\moon-ddl.exe --help
@@ -160,3 +169,15 @@ moon test --target native --deny-warn
 GitHub Actions 使用 MySQL 8.4 服务执行 `python tests/mysql_integration.py`。本地复跑时，先准备一个专用的 `moonddl_test` 库和拥有该库权限的测试账户。脚本会在该库创建和清理 `orders` 表。
 
 测试读取 `MYSQL_BIN`、`MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER` 和 `MYSQL_PWD`。默认连接 `moonddl@127.0.0.1:3306`，可用 `MOONDDL_BIN` 指定已经编译的 CLI。测试从实际生成的 Markdown 报告提取查询，再与 MySQL 执行迁移的结果比对。
+
+## Windows 发行包署名检查
+
+使用实际构建工具链的 lib/core 目录复核。以下命令以 v0.2.0 原始 ZIP 为输入，生成修订包和同名 SHA-256 校验文件，再独立检查修订包。
+
+```powershell
+$core = Join-Path $env:MOON_HOME 'lib/core'
+python tools/windows_notices.py dist/MoonDDL-0.2.0-windows-x64.zip --core $core --output dist/MoonDDL-0.2.0-windows-x64-r1.zip
+python tools/windows_notices.py dist/MoonDDL-0.2.0-windows-x64-r1.zip --core $core
+```
+
+仅发布通过检查的输出包。升级工具链后，若上游 NOTICE 或 LICENSE 有变化，先核对对应版本，更新仓库中的原文和 README 署名，再重新打包。检查依据见 [Apache License 2.0 第 4 条](https://www.apache.org/licenses/LICENSE-2.0)。
