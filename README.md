@@ -4,7 +4,7 @@ MoonDDL 是一个用 MoonBit 编写的 MySQL 迁移预检 CLI。把迁移前的�
 
 ## 第三方署名
 
-MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonbitlang/x（fs、sys）。Windows v0.2.0 构建使用的 core 版本为 `1.0.0-rc1+3c0520448`，x 版本为 `0.5.5`。随包保留以下上游署名。
+MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonbitlang/x（fs、sys）。Windows v0.3.0 构建使用的 core 版本为 `1.0.0-rc1+3c0520448`，x 版本为 `0.5.5`。随包保留以下上游署名。
 
 > This product includes software developed at
 > International Digital Economy Academy (https://www.idea.edu.cn/).
@@ -15,7 +15,7 @@ MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonb
 
 ### Windows x64 二进制
 
-将 `MoonDDL-0.2.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证、第三方声明和订单样例。
+从 [v0.3.0 发行页](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.3.0) 下载压缩包和同名 .sha256 文件。核对 SHA-256 后，将 `MoonDDL-0.3.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证、第三方声明和订单样例。
 
 ```powershell
 .\moon-ddl.exe --help
@@ -28,14 +28,16 @@ MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonb
 .\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/add-unique.sql > report.md
 ```
 
-v0.2.0 新增列重命名和 VARCHAR 缩短预检。解压后可直接运行以下两个样例，无需安装 MoonBit 或 MySQL。
+v0.3.0 支持九项规则，新增整数范围和 DECIMAL 精度预检。解压后可直接运行以下四个样例，无需安装 MoonBit 或 MySQL。
 
 ```powershell
 .\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/rename-column.sql
 .\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/shrink-required.sql
+.\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/narrow-integer.sql
+.\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/narrow-decimal.sql
 ```
 
-第一个样例报告 `DDL006`，提示检查旧列名的引用。第二个样例在同一行给出 `DDL007` 和 `DDL002`，分别提供超长记录和空值的计数查询。工具只生成 SQL，实际计数需要在数据库中执行查询获得。
+第一个样例报告 `DDL006`，提示检查旧列名的引用。第二个样例在同一行给出 `DDL007` 和 `DDL002`，分别提供超长记录和空值的计数查询。第三个样例报告 `DDL008`，核查整数越界。第四个样例报告 `DDL009`，区分越界和仅发生舍入的记录。工具只生成 SQL，实际计数需要在数据库中执行查询获得。
 
 ### 从源码运行
 
@@ -75,7 +77,7 @@ JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unan
 
 ## 支持范围
 
-v0.2.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。
+v0.3.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。
 
 | 编号 | 迁移变更 | 输出 |
 | --- | --- | --- |
@@ -116,9 +118,9 @@ v0.2.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TAB
 
 [缩短并设为非空](examples/orders/shrink-required.sql)在同一个 `MODIFY` 中将可空列缩短为 `VARCHAR(8) NOT NULL`。同一位置会依次列出 `DDL007`（超长）和 `DDL002`（空值），请分别核查两项计数。缩短时同时放宽非空约束、修改排序规则或其他属性仍标为 `DDL000`。
 
-## 整数范围预检（源码版）
+## 整数范围预检
 
-`DDL008` 尚未包含在 v0.2.0 的 Windows 发行包中。[整数缩减样例](examples/orders/narrow-integer.sql)将订单表的 `merchant_id` 从 `BIGINT` 改为 `INT`。在仓库根目录运行以下命令。
+`DDL008` 的[整数缩减样例](examples/orders/narrow-integer.sql)将订单表的 `merchant_id` 从 `BIGINT` 改为 `INT`。在仓库根目录运行以下命令。
 
 ```sh
 moon run --target native cmd/moon-ddl -- check --schema examples/orders/schema.sql --migration examples/orders/narrow-integer.sql
@@ -134,9 +136,9 @@ WHERE `merchant_id` < -2147483648 OR `merchant_id` > 2147483647;
 
 支持 [MySQL 8.4 整数类型](https://dev.mysql.com/doc/refman/8.4/en/integer-types.html)中的 `TINYINT`、`SMALLINT`、`MEDIUMINT`、`INT`（含 `INTEGER`）和 `BIGINT`，区分有符号和无符号。只检查源类型可能越过的边界。例如 `INT` 改为 `BIGINT UNSIGNED` 只查负数。`INT(11)` 等显示宽度、`ZEROFILL`、纯扩容以及缩减时同时放宽非空约束或改变其他属性，仍按 `DDL000` 人工复核。
 
-## DECIMAL 精度和小数位预检（源码版）
+## DECIMAL 精度和小数位预检
 
-`DDL009` 尚未包含在 v0.2.0 的 Windows 发行包中。[订单金额样例](examples/orders/narrow-decimal.sql)把 `amount` 从 `DECIMAL(9,4)` 改为 `DECIMAL(5,2)`。在仓库根目录运行以下命令。
+`DDL009` 的[订单金额样例](examples/orders/narrow-decimal.sql)把 `amount` 从 `DECIMAL(9,4)` 改为 `DECIMAL(5,2)`。在仓库根目录运行以下命令。
 
 ```sh
 moon run --target native cmd/moon-ddl -- check --schema examples/orders/schema.sql --migration examples/orders/narrow-decimal.sql
@@ -172,12 +174,12 @@ GitHub Actions 使用 MySQL 8.4 服务执行 `python tests/mysql_integration.py`
 
 ## Windows 发行包署名检查
 
-使用实际构建工具链的 lib/core 目录复核。以下命令以 v0.2.0 原始 ZIP 为输入，生成修订包和同名 SHA-256 校验文件，再独立检查修订包。
+在源码根目录中设置好 MOON_HOME，使用 Python 3 和 PowerShell 构建并核对发行包。压缩包包含程序、文档、订单样例和完整署名。
 
 ```powershell
-$core = Join-Path $env:MOON_HOME 'lib/core'
-python tools/windows_notices.py dist/MoonDDL-0.2.0-windows-x64.zip --core $core --output dist/MoonDDL-0.2.0-windows-x64-r1.zip
-python tools/windows_notices.py dist/MoonDDL-0.2.0-windows-x64-r1.zip --core $core
+moon build --release --target native --deny-warn cmd/moon-ddl
+python tools/package_windows.py
+python tools/windows_notices.py dist/MoonDDL-0.3.0-windows-x64.zip --core "$env:MOON_HOME/lib/core"
 ```
 
-仅发布通过检查的输出包。升级工具链后，若上游 NOTICE 或 LICENSE 有变化，先核对对应版本，更新仓库中的原文和 README 署名，再重新打包。检查依据见 [Apache License 2.0 第 4 条](https://www.apache.org/licenses/LICENSE-2.0)。
+升级工具链后，若上游 NOTICE 或 LICENSE 有变化，先核对对应版本，更新仓库中的原文和 README 署名，再重新打包。检查依据见 [Apache License 2.0 第 4 条](https://www.apache.org/licenses/LICENSE-2.0)。
