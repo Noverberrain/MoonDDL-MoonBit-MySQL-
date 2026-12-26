@@ -5,7 +5,7 @@ from pathlib import Path
 from zipfile import ZIP_DEFLATED, ZipFile
 
 ROOT = Path(__file__).resolve().parents[1]
-FILES = ("NOTICE", "licenses/moonbitlang-core-LICENSE", "licenses/simdutf-LICENSE")
+FILES = ("NOTICE", "licenses/moonbitlang-core-LICENSE", "licenses/simdutf-LICENSE", "THIRD_PARTY_NOTICES.md")
 TITLE = "## 第三方署名"
 CREDIT = "International Digital Economy Academy (https://www.idea.edu.cn/)."
 
@@ -15,7 +15,9 @@ def notices(core):
     for name, source in zip(FILES[:2], ("NOTICE", "LICENSE")):
         if files[name] != (core / source).read_bytes():
             raise ValueError(f"{name} differs from the build toolchain. Review upstream changes.")
-    if CREDIT.encode() not in files["NOTICE"] or not files[FILES[2]].strip():
+    if (CREDIT.encode() not in files["NOTICE"]
+            or CREDIT.encode() not in files["THIRD_PARTY_NOTICES.md"]
+            or not files["licenses/simdutf-LICENSE"].strip()):
         raise ValueError("Missing upstream attribution")
     return files
 

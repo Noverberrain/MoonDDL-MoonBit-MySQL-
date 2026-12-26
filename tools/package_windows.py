@@ -10,7 +10,7 @@ from windows_notices import ROOT, notices, read_package, verify
 
 
 def main():
-    version = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT / "moon.mod").read_text(), re.M)[1]
+    version = re.search(r'^version\s*=\s*"([^"]+)"', (ROOT / "moon.mod").read_text(encoding="utf-8"), re.M)[1]
     output = ROOT / "dist" / f"MoonDDL-{version}-windows-x64.zip"
     checksum = output.with_suffix(".zip.sha256")
     output.parent.mkdir(exist_ok=True)

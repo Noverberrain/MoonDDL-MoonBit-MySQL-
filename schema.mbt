@@ -1,6 +1,8 @@
 ///|
 priv struct Column {
   nullable : Bool
+  primary_key : Bool
+  implicit_nullability : Bool
   varchar_length : Int32?
   integer : IntegerType?
   decimal : DecimalType?
@@ -173,6 +175,7 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
   }
   let definition = []
   let mut nullable = true
+  let mut primary_key = false
   let mut seen_nullability = false
   let mut default_null = false
   let mut depth = 0
@@ -224,7 +227,12 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
         continue
       }
       if keyword(tokens, i, "PRIMARY") && keyword(tokens, i + 1, "KEY") {
-        nullable = false
+        if primary_key {
+          return None
+        }
+        primary_key = true
+        i += 2
+        continue
       }
     }
     let signature = match token.kind {
@@ -239,10 +247,21 @@ fn column_definition(tokens : ArrayView[Token]) -> Column? {
     }
     i += 1
   }
+  if primary_key {
+    nullable = false
+  }
   if default_null && !nullable {
     return None
   }
-  Some({ nullable, varchar_length, integer, decimal, definition, })
+  Some({
+    nullable,
+    primary_key,
+    implicit_nullability: !seen_nullability && !default_null,
+    varchar_length,
+    integer,
+    decimal,
+    definition,
+  })
 }
 
 ///|
@@ -317,7 +336,7 @@ fn parse_table(tokens : ArrayView[Token]) -> (String, Table?)? {
   }
   for key in primary {
     guard columns.get(key) is Some(column) else { return invalid }
-    columns[key] = { ..column, nullable: false, }
+    columns[key] = { ..column, nullable: false, primary_key: true, }
   }
   if columns.is_empty() {
     return invalid

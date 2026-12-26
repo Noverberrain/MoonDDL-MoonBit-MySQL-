@@ -123,6 +123,7 @@ class CliIntegration(unittest.TestCase):
             ("TRUNCATE TABLE orders;", "DDL005"),
             ("ALTER TABLE orders MODIFY legacy_note VARCHAR(8);", "DDL007"),
             ("ALTER TABLE orders MODIFY merchant_id INT;", "DDL008"),
+            ("ALTER TABLE orders MODIFY id INT;", "DDL008"),
             ("ALTER TABLE orders MODIFY amount DECIMAL(5,2);", "DDL009"),
             ("ALTER TABLE orders RENAME COLUMN legacy_note TO order_note;", "DDL006"),
             ("ALTER TABLE orders ADD INDEX (payment_no);", "DDL000"),

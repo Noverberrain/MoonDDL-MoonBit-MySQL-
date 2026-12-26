@@ -273,6 +273,15 @@ fn check_change(
     ]
   }
   if change is Modify(_, after) {
+    if after.primary_key {
+      return [
+        {
+          ..location,
+          detail: field +
+          " 的 MODIFY 子句显式声明主键，请人工复核。",
+        },
+      ]
+    }
     let findings = []
     let table_sql = quoted_identifier(table_name)
     let column_sql = quoted_identifier(column)
@@ -293,7 +302,12 @@ fn check_change(
     } else if before.integer is Some(source) &&
       after.integer is Some(target) &&
       before.definition == after.definition &&
-      (before.nullable || !after.nullable) &&
+      // A retained PRIMARY KEY implies NOT NULL even when MODIFY omits it.
+      (
+        before.nullable ||
+        !after.nullable ||
+        (before.primary_key && after.implicit_nullability)
+      ) &&
       integer_overflow_condition(source, target, column_sql) is Some(condition) {
       findings.push({
         ..location,

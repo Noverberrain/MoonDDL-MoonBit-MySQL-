@@ -109,6 +109,21 @@ class MySQLIntegration(unittest.TestCase):
         self.assertEqual(mysql(query), "1\t1")
         mysql("SET SESSION sql_mode = 'STRICT_ALL_TABLES';\n" + alter, expected_error=1264)
 
+    def test_primary_key_narrowing_inherits_not_null(self):
+        migration = "narrow-primary-key.sql"
+        query = query_for(migration)
+        mysql("INSERT INTO orders (id) VALUES (-2147483649), (-2147483648), (2147483647), (2147483648);")
+        alter = "SET SESSION sql_mode = 'STRICT_ALL_TABLES';\n" + read_sql(migration)
+        self.assertEqual(mysql(query), "2")
+        mysql(alter, expected_error=1264)
+        mysql("DELETE FROM orders WHERE id IN (-2147483649, 2147483648);")
+        self.assertEqual(mysql(query), "0")
+        mysql(alter)
+        self.assertEqual(mysql("SELECT DATA_TYPE, IS_NULLABLE, COLUMN_KEY FROM information_schema.COLUMNS "
+                               "WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = 'orders' AND COLUMN_NAME = 'id';"),
+                         "int\tNO\tPRI")
+        self.assertEqual(mysql("SELECT MIN(id), MAX(id) FROM orders;"), "-2147483648\t2147483647")
+
     def test_integer_narrowing_matches_strict_mysql(self):
         migration = "narrow-integer.sql"
         query = query_for(migration)

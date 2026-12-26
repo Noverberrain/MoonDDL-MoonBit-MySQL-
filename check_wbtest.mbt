@@ -57,6 +57,43 @@ test "changed type and collation are not evaluated against the old column" {
 }
 
 ///|
+test "integer primary keys remain non-null when MODIFY omits NOT NULL" {
+  for
+    schema in [
+      "CREATE TABLE orders (id BIGINT NOT NULL, PRIMARY KEY (id));", "CREATE TABLE orders (id BIGINT PRIMARY KEY);",
+      "CREATE TABLE orders (id BIGINT, tenant INT, CONSTRAINT pk PRIMARY KEY (tenant,id));",
+    ] {
+    let report = review_migration("ALTER TABLE orders MODIFY id INT;", schema~)
+    assert_true(report.contains("migration.sql:1 · DDL008"))
+    assert_true(
+      report.contains("WHERE `id` < -2147483648 OR `id` > 2147483647;"),
+    )
+    assert_false(report.contains("DDL002"))
+  }
+}
+
+///|
+test "primary key inference excludes explicit NULL and other attribute changes" {
+  for
+    target in [
+      "INT NULL", "INT DEFAULT NULL", "INT PRIMARY KEY", "INT DEFAULT 0",
+    ] {
+    let report = review_migration(
+      "ALTER TABLE orders MODIFY id " + target + ";",
+    )
+    assert_true(report.contains("DDL000"))
+    assert_false(report.contains("SELECT"))
+  }
+  for
+    schema in [
+      "CREATE TABLE orders (id BIGINT NOT NULL);", "CREATE TABLE orders (id BIGINT AUTO_INCREMENT PRIMARY KEY);",
+    ] {
+    let report = review_migration("ALTER TABLE orders MODIFY id INT;", schema~)
+    assert_true(report.contains("DDL000"))
+  }
+}
+
+///|
 test "integer narrowing preserves the exact target bounds and quoted names" {
   let report = review_migration(
     "ALTER TABLE orders MODIFY COLUMN `a``b` integer SIGNED COMMENT 'ref';",

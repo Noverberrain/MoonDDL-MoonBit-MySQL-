@@ -4,18 +4,18 @@ MoonDDL 是一个用 MoonBit 编写的 MySQL 迁移预检 CLI。把迁移前的�
 
 ## 第三方署名
 
-MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonbitlang/x（fs、sys）。Windows v0.3.0 构建使用的 core 版本为 `1.0.0-rc1+3c0520448`，x 版本为 `0.5.5`。随包保留以下上游署名。
+MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonbitlang/x（fs、sys）。Windows v0.3.1 构建使用的 core 版本为 `1.0.0-rc1+3c0520448`，x 版本为 `0.5.5`。随包保留以下上游署名。
 
 > This product includes software developed at
 > International Digital Economy Academy (https://www.idea.edu.cn/).
 
-请随程序保留根目录的 [NOTICE](NOTICE)（core 上游完整声明）、[LICENSE](LICENSE) 以及 [core 许可证](licenses/moonbitlang-core-LICENSE) 和 [simdutf 许可文本](licenses/simdutf-LICENSE)。
+[第三方依赖清单](THIRD_PARTY_NOTICES.md) 列明来源、版本、用途与许可证。请随程序保留根目录的 [NOTICE](NOTICE)（core 上游完整声明）、[LICENSE](LICENSE) 以及 [core 许可证](licenses/moonbitlang-core-LICENSE) 和 [simdutf 许可文本](licenses/simdutf-LICENSE)。
 
 ## 快速开始
 
 ### Windows x64 二进制
 
-从 [v0.3.0 发行页](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.3.0) 下载压缩包和同名 .sha256 文件。核对 SHA-256 后，将 `MoonDDL-0.3.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证、第三方声明和订单样例。
+从 [v0.3.1 发行页](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.3.1) 下载压缩包和同名 .sha256 文件。核对 SHA-256 后，将 `MoonDDL-0.3.1-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证、第三方声明和订单样例。
 
 ```powershell
 .\moon-ddl.exe --help
@@ -28,7 +28,7 @@ MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonb
 .\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/add-unique.sql > report.md
 ```
 
-v0.3.0 支持九项规则，新增整数范围和 DECIMAL 精度预检。解压后可直接运行以下四个样例，无需安装 MoonBit 或 MySQL。
+v0.3.1 支持九项规则，修复了整数主键缩减时省略 NOT NULL 的识别问题。解压后可直接运行以下四个样例，无需安装 MoonBit 或 MySQL。
 
 ```powershell
 .\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/rename-column.sql
@@ -41,7 +41,20 @@ v0.3.0 支持九项规则，新增整数范围和 DECIMAL 精度预检。解压�
 
 ### 从源码运行
 
-安装 [MoonBit 工具链](https://www.moonbitlang.com/download/) 后，在仓库根目录运行：
+Windows x64 实测使用 PowerShell 7、[MoonBit 工具链](https://www.moonbitlang.com/download/)（moon 0.1.20261126，moonc 1.0.0-rc1+3c0520448）、Visual Studio 2022 的“使用 C++ 的桌面开发”工作负载（MSVC 14.41、Windows SDK 10.0.22621.0）。运行已编译的 CLI 无需这些工具。
+
+构建前确认 moon 在 PATH 中，MOON_HOME 指向本次使用的工具链根目录。以下命令在源码根目录执行。首次获取 moonbitlang/x 0.5.5 需联网，已有缓存时可跳过 moon update。
+
+```powershell
+if (-not $env:MOON_HOME) { $env:MOON_HOME = Split-Path (Split-Path (Get-Command moon).Source) }
+moon version --all
+moon update
+moon check --target native --deny-warn
+moon test --target native --deny-warn
+moon build --release --target native --deny-warn cmd/moon-ddl
+```
+
+用源码直接运行示例：
 
 ```sh
 moon run --target native cmd/moon-ddl -- check --schema examples/orders/schema.sql --migration examples/orders/add-unique.sql
@@ -77,7 +90,7 @@ JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unan
 
 ## 支持范围
 
-v0.3.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。
+v0.3.1 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。
 
 | 编号 | 迁移变更 | 输出 |
 | --- | --- | --- |
@@ -117,6 +130,16 @@ v0.3.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TAB
 [缩短字段样例](examples/orders/shrink-varchar.sql)将订单备注从 `VARCHAR(255)` 缩短到 `VARCHAR(8)`。核查 SQL 使用 `CHAR_LENGTH` 统计超过 8 个字符的记录，中文按字符计数，恰好 8 个字符和 `NULL` 均排除。
 
 [缩短并设为非空](examples/orders/shrink-required.sql)在同一个 `MODIFY` 中将可空列缩短为 `VARCHAR(8) NOT NULL`。同一位置会依次列出 `DDL007`（超长）和 `DDL002`（空值），请分别核查两项计数。缩短时同时放宽非空约束、修改排序规则或其他属性仍标为 `DDL000`。
+
+## 主键整数缩减（v0.3.1）
+
+[主键样例](examples/orders/narrow-primary-key.sql) 对订单表执行 `ALTER TABLE orders MODIFY id INT;`。在解压目录运行：
+
+```powershell
+.\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/narrow-primary-key.sql
+```
+
+基线中 id 为 BIGINT 主键。保留主键时，即使省略 NOT NULL，报告仍给出 DDL008，查询小于 -2147483648 或大于 2147483647 的记录。适用于列内、表级和复合主键的整数列。显式指定 NULL、DEFAULT NULL 或同时移除 AUTO_INCREMENT 等属性会转为 DDL000。普通非空列不会自动继承此规则。
 
 ## 整数范围预检
 
@@ -168,18 +191,33 @@ moon check --target native --deny-warn
 moon test --target native --deny-warn
 ```
 
+测试和打包脚本使用 Python 3.9 及以上版本的标准库（实测 3.13.9）。命令行测试运行 `python tests/cli_integration.py`。数据库测试还需要 MySQL 8.4 服务及 mysql 客户端，实测版本为 8.4.13。
+
 GitHub Actions 使用 MySQL 8.4 服务执行 `python tests/mysql_integration.py`。本地复跑时，先准备一个专用的 `moonddl_test` 库和拥有该库权限的测试账户。脚本会在该库创建和清理 `orders` 表。
 
 测试读取 `MYSQL_BIN`、`MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER` 和 `MYSQL_PWD`。默认连接 `moonddl@127.0.0.1:3306`，可用 `MOONDDL_BIN` 指定已经编译的 CLI。测试从实际生成的 Markdown 报告提取查询，再与 MySQL 执行迁移的结果比对。
 
+在隔离环境中准备好专用库和测试账号后，按实际情况修改以下变量。账号需能在该库建表、建索引、修改和删除表及读写样例数据。密码由测试环境注入 MYSQL_PWD，切勿提交凭据。不要在业务库执行。
+
+```powershell
+$env:MYSQL_BIN = (Get-Command mysql).Source
+$env:MYSQL_HOST = '127.0.0.1'
+$env:MYSQL_PORT = '3306'
+$env:MYSQL_USER = 'moonddl'
+$env:MOONDDL_BIN = (Resolve-Path '_build/native/release/build/cmd/moon-ddl/moon-ddl.exe').Path
+python tests/mysql_integration.py
+```
+
 ## Windows 发行包署名检查
 
-在源码根目录中设置好 MOON_HOME，使用 Python 3 和 PowerShell 构建并核对发行包。压缩包包含程序、文档、订单样例和完整署名。
+在源码根目录中设置好 MOON_HOME，使用 Python 3.9+ 和 PowerShell 构建并核对发行包。压缩包包含程序、文档、订单样例和完整署名。打包前请将 dist 中的同名旧包和校验文件另存。若工具链附带的 core 原文与仓库不同，署名检查会停止打包。
 
 ```powershell
 moon build --release --target native --deny-warn cmd/moon-ddl
 python tools/package_windows.py
-python tools/windows_notices.py dist/MoonDDL-0.3.0-windows-x64.zip --core "$env:MOON_HOME/lib/core"
+python tools/windows_notices.py dist/MoonDDL-0.3.1-windows-x64.zip --core "$env:MOON_HOME/lib/core"
+Get-FileHash dist/MoonDDL-0.3.1-windows-x64.zip -Algorithm SHA256
+Get-Content dist/MoonDDL-0.3.1-windows-x64.zip.sha256
 ```
 
 升级工具链后，若上游 NOTICE 或 LICENSE 有变化，先核对对应版本，更新仓库中的原文和 README 署名，再重新打包。检查依据见 [Apache License 2.0 第 4 条](https://www.apache.org/licenses/LICENSE-2.0)。
