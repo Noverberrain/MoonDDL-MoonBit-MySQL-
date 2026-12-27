@@ -1,5 +1,6 @@
 ///|
 priv enum Change {
+  ForeignKey(ForeignReference)
   Unique(Array[String], String?)
   Modify(String, Column)
   DropColumn(String)
@@ -21,6 +22,7 @@ priv enum FindingRule {
   ShrinkVarchar
   NarrowInteger
   NarrowDecimal
+  AddForeignKey
 }
 
 ///|
@@ -74,6 +76,9 @@ fn parse_change(tokens : ArrayView[Token]) -> Change? {
     return parse_index_columns(tokens, i).map(columns => {
       Unique(columns, index_name)
     })
+  }
+  if keyword(tokens, 0, "ADD") {
+    return parse_foreign_key(tokens)
   }
   if keyword(tokens, 0, "RENAME") && keyword(tokens, 1, "COLUMN") {
     guard tokens.length() == 5 &&
@@ -222,8 +227,14 @@ fn check_change(
   table_name : String,
   table : Table,
   location : Finding,
+  tables : Map[String, Table?],
+  changed : Map[String, Int32],
 ) -> Array[Finding] {
   let column = match change {
+    ForeignKey(fk) =>
+      return [
+        check_foreign_key(fk, table_name, table, location, tables, changed),
+      ]
     Unique(columns, _) =>
       return [check_unique(columns, table_name, table, location)]
     DropTable =>
@@ -367,12 +378,31 @@ fn check_change(
 }
 
 ///|
-fn alter_conflict(changes : Array[(Int32, Change)]) -> (Int32, String)? {
+fn alter_conflict(
+  table_name : String,
+  changes : Array[(Int32, Change)],
+) -> (Int32, String)? {
   let used_columns : Map[String, Unit] = Map([])
+  let constraints : Map[String, Unit] = Map([])
   let index_names : Map[String, Unit] = Map([])
   for entry in changes {
     let (line, change) = entry
     let columns = match change {
+      ForeignKey(fk) => {
+        if fk.name is Some(name) {
+          let key = name.to_lower()
+          if constraints.contains(key) {
+            return Some(
+              (line, "多个子句使用同名外键约束 " + name + "。"),
+            )
+          }
+          constraints[key] = ()
+        }
+        if fk.parent.to_lower() == table_name.to_lower() {
+          return Some((line, "复合变更包含自引用外键。"))
+        }
+        fk.columns
+      }
       Unique(columns, name) => {
         if name is Some(index_name) {
           let key = index_name.to_lower()
@@ -406,9 +436,11 @@ fn check_statement(
   table_name : String,
   table : Table,
   location : Finding,
+  tables : Map[String, Table?],
+  changed : Map[String, Int32],
 ) -> Array[Finding] {
   let combined = changes.length() > 1
-  if combined && alter_conflict(changes) is Some((line, reason)) {
+  if combined && alter_conflict(table_name, changes) is Some((line, reason)) {
     return [
       { ..location, line, detail: "复合变更需人工复核。" + reason, },
     ]
@@ -417,7 +449,14 @@ fn check_statement(
   for entry in changes {
     let (line, change) = entry
     for
-      finding in check_change(change, table_name, table, { ..location, line, }) {
+      finding in check_change(
+        change,
+        table_name,
+        table,
+        { ..location, line, },
+        tables,
+        changed,
+      ) {
       if combined && finding.rule == Unanalyzed {
         return [
           {
@@ -497,7 +536,10 @@ fn collect_findings(
           detail: "\{name} 已在第 \{line} 行发生前序变更，请人工复核。",
         })
       } else if tables.get(name) is Some(Some(table)) {
-        for finding in check_statement(changes, name, table, location) {
+        for
+          finding in check_statement(
+            changes, name, table, location, tables, changed,
+          ) {
           findings.push(finding)
         }
       } else {

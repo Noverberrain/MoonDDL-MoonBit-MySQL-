@@ -30,6 +30,7 @@ fn FindingRule::code(self : FindingRule) -> String {
     ShrinkVarchar => "DDL007"
     NarrowInteger => "DDL008"
     NarrowDecimal => "DDL009"
+    AddForeignKey => "DDL010"
   }
 }
 

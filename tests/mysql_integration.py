@@ -78,6 +78,24 @@ class MySQLIntegration(unittest.TestCase):
         mysql("DROP TABLE IF EXISTS orders;\n" + read_sql("schema.sql"))
         self.addCleanup(mysql, "DROP TABLE IF EXISTS orders;")
 
+    def test_foreign_key_orphans_and_partial_nulls(self):
+        examples = Path("examples/foreign-key")
+        output = report("add-foreign-key.sql", examples)
+        self.assertIn("DDL010", output)
+        query, = report_queries(output)
+        self.addCleanup(mysql, "DROP TABLE IF EXISTS fk_orders; DROP TABLE IF EXISTS fk_customers;")
+        mysql((ROOT / examples / "schema.sql").read_text(encoding="utf-8"))
+        alter = (ROOT / examples / "add-foreign-key.sql").read_text(encoding="utf-8")
+        mysql("INSERT INTO fk_customers VALUES (1,10), (2,20);"
+              "INSERT INTO fk_orders VALUES (1,1,10), (2,1,20), (3,NULL,90), "
+              "(4,2,NULL), (5,NULL,NULL), (6,1,20);")
+        self.assertEqual(mysql(query), "2")
+        mysql(alter, expected_error=1452)
+        mysql("INSERT INTO fk_customers VALUES (1,20);")
+        self.assertEqual(mysql(query), "0")
+        mysql(alter)
+        mysql("INSERT INTO fk_orders VALUES (7,2,10);", expected_error=1452)
+
     def test_decimal_carry_and_rounding_are_disjoint(self):
         migration = "narrow-decimal.sql"
         query = query_for(migration)

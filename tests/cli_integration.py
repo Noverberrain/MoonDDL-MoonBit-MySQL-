@@ -35,6 +35,19 @@ class CliIntegration(unittest.TestCase):
             migration.write_text(sql, encoding="utf-8")
             return self.run_cli("check", "--schema", SCHEMA, "--migration", migration, *options)
 
+    def test_foreign_key_json_and_gate(self):
+        examples = ROOT / "examples" / "foreign-key"
+        result = self.run_cli(
+            "check", "--schema", examples / "schema.sql",
+            "--migration", examples / "add-foreign-key.sql", "--format", "json", "--fail-on-findings",
+        )
+        self.assertEqual(result.returncode, 1)
+        finding, = json.loads(result.stdout)["findings"]
+        self.assertEqual(finding["code"], "DDL010")
+        self.assertEqual(finding["line"], 1)
+        self.assertIn("NOT EXISTS", finding["query"])
+        self.assertIn("p.`id` = c.`customer_id`", finding["query"])
+
     def test_gate_keeps_the_full_report(self):
         plain = self.run_cli("check", "--schema", SCHEMA, "--migration", MIGRATION)
         gated = self.run_cli(
