@@ -24,6 +24,7 @@ def main():
     expected = notices(core)
     files = {"moon-ddl.exe": exe, **expected}
     for path in [ROOT / "LICENSE", ROOT / "README.md", *sorted((ROOT / "examples/orders").glob("*")),
+                 *sorted((ROOT / "examples/drop-index").glob("*.sql")),
                  *sorted((ROOT / "examples/foreign-key").glob("*.sql"))]:
         if path.suffix in (".sql", ".md") or path.name == "LICENSE":
             files[path.relative_to(ROOT).as_posix()] = path.read_bytes()

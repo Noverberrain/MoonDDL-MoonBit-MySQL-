@@ -12,6 +12,8 @@ priv struct Column {
 ///|
 priv struct Table {
   columns : Map[String, Column]
+  indexes : Map[String, SecondaryIndex?]
+  references : Array[ForeignReference]
 }
 
 ///|
@@ -291,6 +293,8 @@ fn parse_table(tokens : ArrayView[Token]) -> (String, Table?)? {
   }
   let columns = Map([])
   let primary = []
+  let indexes : Map[String, SecondaryIndex?] = Map([])
+  let references = []
   for item in split_items(tokens[name_index + 2:close]) {
     let constraint = if keyword(item, 0, "CONSTRAINT") {
       if keyword(item, 1, "PRIMARY") ||
@@ -323,6 +327,13 @@ fn parse_table(tokens : ArrayView[Token]) -> (String, Table?)? {
       keyword(item, 0, "CHECK") ||
       keyword(item, 0, "FULLTEXT") ||
       keyword(item, 0, "SPATIAL") {
+      if keyword(item, constraint, "FOREIGN") {
+        if parse_foreign_key(item) is Some(fk) {
+          references.push(fk)
+        }
+      } else {
+        record_index(item[constraint:], indexes)
+      }
       continue
     } else {
       guard identifier(item, 0) is Some(column) else { return invalid }
@@ -341,5 +352,5 @@ fn parse_table(tokens : ArrayView[Token]) -> (String, Table?)? {
   if columns.is_empty() {
     return invalid
   }
-  Some((name, Some({ columns, })))
+  Some((name, Some({ columns, indexes, references, })))
 }

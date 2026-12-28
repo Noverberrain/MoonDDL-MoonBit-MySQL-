@@ -78,6 +78,32 @@ class MySQLIntegration(unittest.TestCase):
         mysql("DROP TABLE IF EXISTS orders;\n" + read_sql("schema.sql"))
         self.addCleanup(mysql, "DROP TABLE IF EXISTS orders;")
 
+    def test_drop_index_risks(self):
+        examples = Path("examples/drop-index")
+        def sql(file):
+            return (ROOT / examples / file).read_text(encoding="utf-8")
+
+        mysql(sql("schema.sql"))
+        self.addCleanup(mysql, "DROP TABLE IF EXISTS di_orders; DROP TABLE IF EXISTS di_merchants;")
+        mysql("INSERT INTO di_merchants VALUES (1); INSERT INTO di_orders VALUES (1,1,'PAY',1);")
+        self.assertIn("普通索引", report("ordinary.sql", examples))
+        mysql(sql("ordinary.sql"))
+        self.assertEqual(mysql("SHOW INDEX FROM di_orders WHERE Key_name='idx_status';"), "")
+        self.assertEqual(mysql("SELECT COUNT(*) FROM di_orders;"), "1")
+
+        self.assertIn("唯一索引", report("unique.sql", examples))
+        duplicate = "INSERT INTO di_orders VALUES (2,1,'PAY',2);"
+        mysql(duplicate, expected_error=1062)
+        mysql(sql("unique.sql"))
+        mysql(duplicate)
+        self.assertEqual(mysql("SELECT COUNT(*) FROM di_orders WHERE payment_no='PAY';"), "2")
+
+        self.assertIn(r"fk\_merchant", report("foreign-key.sql", examples))
+        mysql(sql("foreign-key.sql"), expected_error=1553)
+        mysql("ALTER TABLE di_orders ADD INDEX replacement (merchant_id);")
+        mysql(sql("foreign-key.sql"))
+        mysql("INSERT INTO di_orders VALUES (3,99,'OTHER',1);", expected_error=1452)
+
     def test_foreign_key_orphans_and_partial_nulls(self):
         examples = Path("examples/foreign-key")
         output = report("add-foreign-key.sql", examples)

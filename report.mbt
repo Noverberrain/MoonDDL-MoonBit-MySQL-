@@ -31,6 +31,7 @@ fn FindingRule::code(self : FindingRule) -> String {
     NarrowInteger => "DDL008"
     NarrowDecimal => "DDL009"
     AddForeignKey => "DDL010"
+    RemoveIndex => "DDL011"
   }
 }
 

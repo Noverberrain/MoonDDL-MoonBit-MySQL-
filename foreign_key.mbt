@@ -7,8 +7,8 @@ priv struct ForeignReference {
 }
 
 ///|
-fn parse_foreign_key(tokens : ArrayView[Token]) -> Change? {
-  let mut i = 1
+fn parse_foreign_key(tokens : ArrayView[Token]) -> ForeignReference? {
+  let mut i = 0
   let mut name = None
   if keyword(tokens, i, "CONSTRAINT") {
     i += 1
@@ -54,7 +54,7 @@ fn parse_foreign_key(tokens : ArrayView[Token]) -> Change? {
       return None
     }
   }
-  Some(ForeignKey({ name, columns, parent, targets, }))
+  Some({ name, columns, parent, targets, })
 }
 
 ///|

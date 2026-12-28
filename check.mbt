@@ -4,6 +4,7 @@ priv enum Change {
   Unique(Array[String], String?)
   Modify(String, Column)
   DropColumn(String)
+  DropIndex(String)
   RenameColumn(String, String)
   DropTable
   TruncateTable
@@ -23,6 +24,7 @@ priv enum FindingRule {
   NarrowInteger
   NarrowDecimal
   AddForeignKey
+  RemoveIndex
 }
 
 ///|
@@ -78,7 +80,7 @@ fn parse_change(tokens : ArrayView[Token]) -> Change? {
     })
   }
   if keyword(tokens, 0, "ADD") {
-    return parse_foreign_key(tokens)
+    return parse_foreign_key(tokens[1:]).map(fk => ForeignKey(fk))
   }
   if keyword(tokens, 0, "RENAME") && keyword(tokens, 1, "COLUMN") {
     guard tokens.length() == 5 &&
@@ -96,6 +98,12 @@ fn parse_change(tokens : ArrayView[Token]) -> Change? {
     return Some(Modify(column, def))
   }
   if keyword(tokens, 0, "DROP") {
+    if keyword(tokens, 1, "INDEX") || keyword(tokens, 1, "KEY") {
+      guard tokens.length() == 3 && identifier(tokens, 2) is Some(name) else {
+        return None
+      }
+      return Some(DropIndex(name))
+    }
     let i = if keyword(tokens, 1, "COLUMN") { 2 } else { 1 }
     guard tokens.length() == i + 1 else { return None }
     guard identifier(tokens, i) is Some(column) else { return None }
@@ -125,6 +133,15 @@ fn parse_migration_changes(
       changes.push((line, change))
     }
     return Some((table, changes))
+  }
+  if keyword(tokens, 0, "DROP") && keyword(tokens, 1, "INDEX") {
+    guard tokens.length() == 5 &&
+      identifier(tokens, 2) is Some(index) &&
+      keyword(tokens, 3, "ON") &&
+      identifier(tokens, 4) is Some(table) else {
+      return None
+    }
+    return Some((table, [(statement_line, DropIndex(index))]))
   }
   if keyword(tokens, 0, "DROP") && keyword(tokens, 1, "TABLE") {
     let name_index = if keyword(tokens, 2, "IF") && keyword(tokens, 3, "EXISTS") {
@@ -231,6 +248,8 @@ fn check_change(
   changed : Map[String, Int32],
 ) -> Array[Finding] {
   let column = match change {
+    DropIndex(name) =>
+      return [check_drop_index(name, table_name, table, tables, location)]
     ForeignKey(fk) =>
       return [
         check_foreign_key(fk, table_name, table, location, tables, changed),
@@ -379,6 +398,7 @@ fn check_change(
 
 ///|
 fn alter_conflict(
+  table : Table,
   table_name : String,
   changes : Array[(Int32, Change)],
 ) -> (Int32, String)? {
@@ -402,6 +422,17 @@ fn alter_conflict(
           return Some((line, "复合变更包含自引用外键。"))
         }
         fk.columns
+      }
+      DropIndex(name) => {
+        let key = name.to_lower()
+        if index_names.contains(key) {
+          return Some((line, "多个子句使用同名索引 " + name + "。"))
+        }
+        index_names[key] = ()
+        guard table.indexes.get(key) is Some(Some(index)) else {
+          return Some((line, "缺少可靠的索引定义 " + name + "。"))
+        }
+        index.columns
       }
       Unique(columns, name) => {
         if name is Some(index_name) {
@@ -440,7 +471,8 @@ fn check_statement(
   changed : Map[String, Int32],
 ) -> Array[Finding] {
   let combined = changes.length() > 1
-  if combined && alter_conflict(table_name, changes) is Some((line, reason)) {
+  if combined &&
+    alter_conflict(table, table_name, changes) is Some((line, reason)) {
     return [
       { ..location, line, detail: "复合变更需人工复核。" + reason, },
     ]

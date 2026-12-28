@@ -35,6 +35,21 @@ class CliIntegration(unittest.TestCase):
             migration.write_text(sql, encoding="utf-8")
             return self.run_cli("check", "--schema", SCHEMA, "--migration", migration, *options)
 
+    def test_drop_index_json_and_gate(self):
+        examples = ROOT / "examples" / "drop-index"
+        for case, detail in [("ordinary", "普通索引"), ("unique", "唯一索引"),
+                             ("foreign-key", "fk_merchant")]:
+            result = self.run_cli(
+                "check", "--schema", examples / "schema.sql",
+                "--migration", examples / (case + ".sql"), "--format", "json", "--fail-on-findings",
+            )
+            self.assertEqual(result.returncode, 1)
+            finding, = json.loads(result.stdout)["findings"]
+            self.assertEqual(finding["code"], "DDL011")
+            self.assertEqual(finding["status"], "needs_review")
+            self.assertIn(detail, finding["message"])
+            self.assertIsNone(finding["query"])
+
     def test_foreign_key_json_and_gate(self):
         examples = ROOT / "examples" / "foreign-key"
         result = self.run_cli(

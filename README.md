@@ -104,6 +104,7 @@ v0.3.1 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TAB
 | `DDL008` | `MODIFY [COLUMN]` 缩小整数取值范围或改变符号导致部分值越界 | 统计目标类型无法容纳的非空记录 |
 | `DDL009` | `MODIFY [COLUMN]` 缩减 `DECIMAL` 整数位或小数位 | 分别统计越界和仅因舍入改变数值的记录 |
 | `DDL010`（develop） | 新增单列或联合外键 | 统计外键各列均非空但找不到父记录的行 |
+| `DDL011`（develop） | 删除具名普通索引或唯一索引 | 提示查询性能、唯一性和潜在外键依赖风险 |
 | `DDL000` | 未分析 | 标出需要人工复核的位置和原因 |
 
 超出上述规则的类型转换、排序规则变化或其他列属性变化转为人工复核。多表删除、跨库表名、临时表删除、前缀索引、表达式索引、带额外选项的建索引语句和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更可能改变结构或数据，后续对该表的检查转为人工复核。前序语句影响范围未知时，后续检查统一转为人工复核。
@@ -193,6 +194,24 @@ moon run --target native cmd/moon-ddl -- check --schema examples/foreign-key/sch
 
 计数为零只说明没有查到孤立行。仍需人工核对列类型、排序规则、父表唯一键、索引和引用动作是否符合约束要求。
 
+## 删除索引预检（develop）
+
+v0.3.1 发行包尚未包含 DDL011。在 develop 源码根目录运行以下命令，每个样例都以同一份原始表结构为基线。
+
+```powershell
+moon run --target native cmd/moon-ddl -- check --schema examples/drop-index/schema.sql --migration examples/drop-index/foreign-key.sql
+```
+
+| 迁移文件 | 预检重点 |
+| --- | --- |
+| [ordinary.sql](examples/drop-index/ordinary.sql) | `DROP INDEX idx_status ON di_orders` 可能影响按状态查询的执行计划 |
+| [unique.sql](examples/drop-index/unique.sql) | `ALTER TABLE di_orders DROP INDEX uq_payment` 将取消该索引对支付流水号的唯一性保证 |
+| [foreign-key.sql](examples/drop-index/foreign-key.sql) | `ALTER TABLE di_orders DROP KEY idx_merchant` 可能影响外键 `fk_merchant`，应先核对替代索引 |
+
+DDL011 读取 CREATE TABLE 中显式命名、由普通列组成的 KEY、INDEX 和 UNIQUE 索引。若基线中能识别的外键列或引用列按顺序匹配索引最左侧的列，报告列出可能相关的父子表和字段。依赖提示只依据输入的基线，无法覆盖缺失的表或迁移中新建的外键，也不会断言删除一定失败。请在测试环境核对最新表定义和替代索引，用 EXPLAIN 比较业务查询的执行计划。此规则只输出风险提示，不生成查询。
+
+主键、匿名索引、前缀索引、表达式索引、含额外索引选项的定义，以及无法定位的索引均转入 DDL000。复合变更中，删除索引所涉及的列也参与冲突检查。
+
 ## 多子句迁移
 
 [组合变更样例](examples/orders/combined-alter.sql)在一条 `ALTER TABLE` 中新增唯一索引、将另一列改为 `NOT NULL`、删除旧列。报告按子句顺序给出规则编号和各子句的起始行。
@@ -208,7 +227,7 @@ moon test --target native --deny-warn
 
 测试和打包脚本使用 Python 3.9 及以上版本的标准库（实测 3.13.9）。命令行测试运行 `python tests/cli_integration.py`。数据库测试还需要 MySQL 8.4 服务及 mysql 客户端，实测版本为 8.4.13。
 
-GitHub Actions 使用 MySQL 8.4 服务执行 `python tests/mysql_integration.py`。本地复跑时，先准备一个专用的 `moonddl_test` 库和拥有该库权限的测试账户。脚本会在该库创建和清理 `orders`、`fk_orders` 和 `fk_customers` 表。
+GitHub Actions 使用 MySQL 8.4 服务执行 `python tests/mysql_integration.py`。本地复跑时，先准备一个专用的 `moonddl_test` 库和拥有该库权限的测试账户。脚本会在该库创建和清理 `orders`、`fk_orders`、`fk_customers`、`di_orders` 和 `di_merchants` 表。
 
 测试读取 `MYSQL_BIN`、`MYSQL_HOST`、`MYSQL_PORT`、`MYSQL_USER` 和 `MYSQL_PWD`。默认连接 `moonddl@127.0.0.1:3306`，可用 `MOONDDL_BIN` 指定已经编译的 CLI。测试从实际生成的 Markdown 报告提取查询，再与 MySQL 执行迁移的结果比对。
 
