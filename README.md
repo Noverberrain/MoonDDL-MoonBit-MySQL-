@@ -2,9 +2,11 @@
 
 MoonDDL 是一个用 MoonBit 编写的 MySQL 迁移预检 CLI。把迁移前的表结构和这次 PR 里的 SQL 交给它，就能得到一份 Markdown 报告，定位需要复核的变更，并提供可手动执行的只读查询。CLI 本身离线运行。
 
+[v0.3.1 参赛版本](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.3.1) 保留原有九项规则，复现参赛结果请使用该版本的源码和发行包。
+
 ## 第三方署名
 
-MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonbitlang/x（fs、sys）。Windows v0.3.1 构建使用的 core 版本为 `1.0.0-rc1+3c0520448`，x 版本为 `0.5.5`。随包保留以下上游署名。
+MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonbitlang/x（fs、sys）。Windows v0.4.0 构建使用的 core 版本为 `1.0.0-rc1+3c0520448`，x 版本为 `0.5.5`。随包保留以下上游署名。
 
 > This product includes software developed at
 > International Digital Economy Academy (https://www.idea.edu.cn/).
@@ -15,7 +17,7 @@ MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonb
 
 ### Windows x64 二进制
 
-从 [v0.3.1 发行页](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.3.1) 下载压缩包和同名 .sha256 文件。核对 SHA-256 后，将 `MoonDDL-0.3.1-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证、第三方声明和订单样例。
+从 [v0.4.0 发行页](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.4.0) 下载压缩包和同名 .sha256 文件。核对 SHA-256 后，将 `MoonDDL-0.4.0-windows-x64.zip` 解压到任意目录，在 PowerShell 7 中进入解压后的目录。压缩包包含 `moon-ddl.exe`、README、许可证、第三方声明和订单样例。
 
 ```powershell
 .\moon-ddl.exe --help
@@ -28,7 +30,7 @@ MoonDDL 使用 [moonbitlang/core](https://github.com/moonbitlang/core) 和 moonb
 .\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/add-unique.sql > report.md
 ```
 
-v0.3.1 支持九项规则，修复了整数主键缩减时省略 NOT NULL 的识别问题。解压后可直接运行以下四个样例，无需安装 MoonBit 或 MySQL。
+v0.4.0 支持十一项规则，新增外键预检、删除索引风险提示和风险等级。解压后可直接运行以下四个样例，无需安装 MoonBit 或 MySQL。
 
 ```powershell
 .\moon-ddl.exe check --schema examples/orders/schema.sql --migration examples/orders/rename-column.sql
@@ -86,11 +88,11 @@ CI 和脚本可以通过 `--format json` 获取结构化报告。显式指定 `-
 moon-ddl check --schema schema.sql --migration migration.sql --format json > report.json
 ```
 
-JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unanalyzed` 两个计数。`findings` 按发现顺序输出，每项包含 `status`、`code`、`path`、从 1 开始的 `line`、`message` 和 `query`。状态值为 `needs_review` 或 `unanalyzed`，无需运行查询时 `query` 为 `null`。没有发现项时 `findings` 是空数组。JSON 同样支持 `--fail-on-findings`。Markdown 标题显示相同的规则编号，编号含义见下表。
+JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unanalyzed` 两个计数。`findings` 按发现顺序输出，每项包含 `status`、`code`、`risk_level`、`path`、从 1 开始的 `line`、`message` 和 `query`。状态值为 `needs_review` 或 `unanalyzed`，无需运行查询时 `query` 为 `null`。没有发现项时 `findings` 是空数组。JSON 同样支持 `--fail-on-findings`。Markdown 标题显示相同的规则编号，编号含义见下表。
 
-## 风险等级（develop）
+## 风险等级
 
-风险等级用于安排人工审查顺序。仅依据 SQL 和输入的表结构判断潜在影响，不代表已经发现脏数据或实际性能下降。v0.3.1 发行包尚未提供这些标识。
+风险等级用于安排人工审查顺序。仅依据 SQL 和输入的表结构判断潜在影响，不代表已经发现脏数据或实际性能下降。
 
 | Markdown | JSON `risk_level` | 规则和判断依据 |
 | --- | --- | --- |
@@ -105,7 +107,7 @@ JSON 在原有字段上增加 `findings[].risk_level` 和顶层 `risk_counts`，
 
 ## 支持范围
 
-v0.3.1 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。
+v0.4.0 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。
 
 | 编号 | 迁移变更 | 输出 |
 | --- | --- | --- |
@@ -118,8 +120,8 @@ v0.3.1 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TAB
 | `DDL007` | `MODIFY [COLUMN]` 缩短 `VARCHAR` | 统计字符数超过新上限的记录 |
 | `DDL008` | `MODIFY [COLUMN]` 缩小整数取值范围或改变符号导致部分值越界 | 统计目标类型无法容纳的非空记录 |
 | `DDL009` | `MODIFY [COLUMN]` 缩减 `DECIMAL` 整数位或小数位 | 分别统计越界和仅因舍入改变数值的记录 |
-| `DDL010`（develop） | 新增单列或联合外键 | 统计外键各列均非空但找不到父记录的行 |
-| `DDL011`（develop） | 删除具名普通索引或唯一索引 | 提示查询性能、唯一性和潜在外键依赖风险 |
+| `DDL010` | 新增单列或联合外键 | 统计外键各列均非空但找不到父记录的行 |
+| `DDL011` | 删除具名普通索引或唯一索引 | 提示查询性能、唯一性和潜在外键依赖风险 |
 | `DDL000` | 未分析 | 标出需要人工复核的位置和原因 |
 
 超出上述规则的类型转换、排序规则变化或其他列属性变化转为人工复核。多表删除、跨库表名、临时表删除、前缀索引、表达式索引、带额外选项的建索引语句和缺少可靠基线的表或字段均显示为「未分析」。同一张表的前序变更可能改变结构或数据，后续对该表的检查转为人工复核。前序语句影响范围未知时，后续检查统一转为人工复核。
@@ -148,7 +150,7 @@ v0.3.1 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TAB
 
 [缩短并设为非空](examples/orders/shrink-required.sql)在同一个 `MODIFY` 中将可空列缩短为 `VARCHAR(8) NOT NULL`。同一位置会依次列出 `DDL007`（超长）和 `DDL002`（空值），请分别核查两项计数。缩短时同时放宽非空约束、修改排序规则或其他属性仍标为 `DDL000`。
 
-## 主键整数缩减（v0.3.1）
+## 主键整数缩减
 
 [主键样例](examples/orders/narrow-primary-key.sql) 对订单表执行 `ALTER TABLE orders MODIFY id INT;`。在解压目录运行：
 
@@ -195,12 +197,12 @@ moon run --target native cmd/moon-ddl -- check --schema examples/orders/schema.s
 
 支持 `DECIMAL`、`DEC` 和 `NUMERIC`，省略参数时按 `(10,0)` 处理，只写精度时小数位默认为 0。精度为 1 至 65，小数位为 0 至 30 且不能超过精度。跨类型转换、纯扩容、缩减时同时更改符号或其他属性、放宽非空约束仍按 `DDL000` 复核。参见 MySQL 8.4 的[定点数定义](https://dev.mysql.com/doc/refman/8.4/en/precision-math-decimal-characteristics.html)和[舍入规则](https://dev.mysql.com/doc/refman/8.4/en/precision-math-rounding.html)。
 
-## 新增外键预检（develop）
+## 新增外键预检
 
-此功能尚未包含在 v0.3.1 发行包中。切换到 develop，在源码根目录运行以下命令。
+在 Windows 解压目录中运行以下命令。
 
 ```powershell
-moon run --target native cmd/moon-ddl -- check --schema examples/foreign-key/schema.sql --migration examples/foreign-key/add-foreign-key.sql
+.\moon-ddl.exe check --schema examples/foreign-key/schema.sql --migration examples/foreign-key/add-foreign-key.sql
 ```
 
 样例按租户编号和客户编号一起匹配订单与客户。报告提供只读的 NOT EXISTS 查询，执行后得到孤立行数 orphan_count。任一外键列为 NULL 时跳过该行，多条订单引用同一个缺失客户时逐行计数。
@@ -209,12 +211,12 @@ moon run --target native cmd/moon-ddl -- check --schema examples/foreign-key/sch
 
 计数为零只说明没有查到孤立行。仍需人工核对列类型、排序规则、父表唯一键、索引和引用动作是否符合约束要求。
 
-## 删除索引预检（develop）
+## 删除索引预检
 
-v0.3.1 发行包尚未包含 DDL011。在 develop 源码根目录运行以下命令，每个样例都以同一份原始表结构为基线。
+在 Windows 解压目录中运行以下命令，每个样例都以同一份原始表结构为基线。
 
 ```powershell
-moon run --target native cmd/moon-ddl -- check --schema examples/drop-index/schema.sql --migration examples/drop-index/foreign-key.sql
+.\moon-ddl.exe check --schema examples/drop-index/schema.sql --migration examples/drop-index/foreign-key.sql
 ```
 
 | 迁移文件 | 预检重点 |
@@ -264,9 +266,9 @@ python tests/mysql_integration.py
 ```powershell
 moon build --release --target native --deny-warn cmd/moon-ddl
 python tools/package_windows.py
-python tools/windows_notices.py dist/MoonDDL-0.3.1-windows-x64.zip --core "$env:MOON_HOME/lib/core"
-Get-FileHash dist/MoonDDL-0.3.1-windows-x64.zip -Algorithm SHA256
-Get-Content dist/MoonDDL-0.3.1-windows-x64.zip.sha256
+python tools/windows_notices.py dist/MoonDDL-0.4.0-windows-x64.zip --core "$env:MOON_HOME/lib/core"
+Get-FileHash dist/MoonDDL-0.4.0-windows-x64.zip -Algorithm SHA256
+Get-Content dist/MoonDDL-0.4.0-windows-x64.zip.sha256
 ```
 
 升级工具链后，若上游 NOTICE 或 LICENSE 有变化，先核对对应版本，更新仓库中的原文和 README 署名，再重新打包。检查依据见 [Apache License 2.0 第 4 条](https://www.apache.org/licenses/LICENSE-2.0)。

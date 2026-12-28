@@ -1,4 +1,4 @@
-# MoonDDL v0.3.1 第三方依赖与署名
+# MoonDDL v0.4.0 第三方依赖与署名
 
 This product includes software developed at
 International Digital Economy Academy (https://www.idea.edu.cn/).
