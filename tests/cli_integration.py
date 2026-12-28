@@ -37,8 +37,8 @@ class CliIntegration(unittest.TestCase):
 
     def test_drop_index_json_and_gate(self):
         examples = ROOT / "examples" / "drop-index"
-        for case, detail in [("ordinary", "普通索引"), ("unique", "唯一索引"),
-                             ("foreign-key", "fk_merchant")]:
+        for case, detail, level in [("ordinary", "普通索引", "low"), ("unique", "唯一索引", "high"),
+                                    ("foreign-key", "fk_merchant", "medium")]:
             result = self.run_cli(
                 "check", "--schema", examples / "schema.sql",
                 "--migration", examples / (case + ".sql"), "--format", "json", "--fail-on-findings",
@@ -46,6 +46,7 @@ class CliIntegration(unittest.TestCase):
             self.assertEqual(result.returncode, 1)
             finding, = json.loads(result.stdout)["findings"]
             self.assertEqual(finding["code"], "DDL011")
+            self.assertEqual(finding["risk_level"], level)
             self.assertEqual(finding["status"], "needs_review")
             self.assertIn(detail, finding["message"])
             self.assertIsNone(finding["query"])
@@ -59,9 +60,30 @@ class CliIntegration(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         finding, = json.loads(result.stdout)["findings"]
         self.assertEqual(finding["code"], "DDL010")
+        self.assertEqual(finding["risk_level"], "medium")
         self.assertEqual(finding["line"], 1)
         self.assertIn("NOT EXISTS", finding["query"])
         self.assertIn("p.`id` = c.`customer_id`", finding["query"])
+
+    def test_mixed_risk_counts_and_order(self):
+        examples = ROOT / "examples" / "drop-index"
+        with tempfile.TemporaryDirectory() as directory:
+            migration = Path(directory) / "migration.sql"
+            migration.write_text(
+                "ALTER TABLE di_orders DROP INDEX idx_status, DROP INDEX uq_payment, "
+                "RENAME COLUMN merchant_id TO seller_id;\nDROP TABLE missing;", encoding="utf-8",
+            )
+            args = ("check", "--schema", examples / "schema.sql", "--migration", migration)
+            md = self.run_cli(*args)
+            gated = self.run_cli(*args, "--format", "json", "--fail-on-findings")
+        self.assertEqual((md.returncode, gated.returncode), (0, 1))
+        self.assertIn("高风险 1 项，中风险 1 项，低风险 1 项，风险未知 1 项", md.stdout)
+        self.assertIn("**低风险**", md.stdout)
+        report = json.loads(gated.stdout)
+        self.assertEqual(report["summary"], {"needs_review": 3, "unanalyzed": 1})
+        self.assertEqual(report["risk_counts"], {"high": 1, "medium": 1, "low": 1, "unknown": 1})
+        self.assertEqual([f["risk_level"] for f in report["findings"]],
+                         ["low", "high", "medium", "unknown"])
 
     def test_gate_keeps_the_full_report(self):
         plain = self.run_cli("check", "--schema", SCHEMA, "--migration", MIGRATION)
@@ -124,6 +146,7 @@ class CliIntegration(unittest.TestCase):
         report = json.loads(result.stdout)
         self.assertEqual(report["summary"], {"needs_review": 0, "unanalyzed": 0})
         self.assertEqual(report["findings"], [])
+        self.assertEqual(report["risk_counts"], {"high": 0, "medium": 0, "low": 0, "unknown": 0})
         invalid = self.check_sql("ALTER TABLE orders ADD UNIQUE (", "--format", "json")
         self.assertEqual(invalid.returncode, 2)
         self.assertEqual(invalid.stdout, "")
@@ -157,6 +180,13 @@ class CliIntegration(unittest.TestCase):
             ("ALTER TABLE orders ADD INDEX (payment_no);", "DDL000"),
             ("DROP TABLE IF EXISTS missing;", "DDL000"),
         )
+        levels = {
+            "DDL000": ("unknown", "风险未知"), "DDL001": ("medium", "中风险"),
+            "DDL002": ("medium", "中风险"), "DDL003": ("high", "高风险"),
+            "DDL004": ("high", "高风险"), "DDL005": ("high", "高风险"),
+            "DDL006": ("medium", "中风险"), "DDL007": ("high", "高风险"),
+            "DDL008": ("high", "高风险"), "DDL009": ("high", "高风险"),
+        }
         for sql, code in cases:
             with self.subTest(sql=sql):
                 markdown = self.check_sql(sql)
@@ -165,6 +195,9 @@ class CliIntegration(unittest.TestCase):
                 self.assertEqual(structured.returncode, 0)
                 finding, = json.loads(structured.stdout)["findings"]
                 self.assertEqual(finding["code"], code)
+                level, label = levels[code]
+                self.assertEqual(finding["risk_level"], level)
+                self.assertIn(f"**{label}**", markdown.stdout)
                 self.assertIn(f":1 · {code}\n", markdown.stdout)
 
 

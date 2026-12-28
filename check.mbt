@@ -25,6 +25,8 @@ priv enum FindingRule {
   NarrowDecimal
   AddForeignKey
   RemoveIndex
+  RemoveUniqueIndex
+  RemoveForeignKeyIndex
 }
 
 ///|

@@ -88,6 +88,21 @@ moon-ddl check --schema schema.sql --migration migration.sql --format json > rep
 
 JSON 当前的 `schema_version` 为 `1`。`summary` 含 `needs_review` 和 `unanalyzed` 两个计数。`findings` 按发现顺序输出，每项包含 `status`、`code`、`path`、从 1 开始的 `line`、`message` 和 `query`。状态值为 `needs_review` 或 `unanalyzed`，无需运行查询时 `query` 为 `null`。没有发现项时 `findings` 是空数组。JSON 同样支持 `--fail-on-findings`。Markdown 标题显示相同的规则编号，编号含义见下表。
 
+## 风险等级（develop）
+
+风险等级用于安排人工审查顺序。仅依据 SQL 和输入的表结构判断潜在影响，不代表已经发现脏数据或实际性能下降。v0.3.1 发行包尚未提供这些标识。
+
+| Markdown | JSON `risk_level` | 规则和判断依据 |
+| --- | --- | --- |
+| 高风险 | `high` | DDL003–005 删除字段、删除表或清空数据，DDL007–009 缩减字段范围或精度，DDL011 删除唯一索引。优先核对数据损失、值变化和唯一性保障。 |
+| 中风险 | `medium` | DDL001、DDL002、DDL010 新增约束，DDL006 重命名字段，DDL011 删除可能支撑外键的普通索引。核对已有数据及应用依赖。 |
+| 低风险 | `low` | DDL011 删除普通索引且基线未识别到相关外键。仍需检查执行计划和基线遗漏的依赖。 |
+| 风险未知 | `unknown` | DDL000 缺乏可靠分析结果，需人工复核。 |
+
+删除唯一索引时，即使同时匹配外键依赖，仍标为高风险。每条核查项独立计数。例如 `shrink-required.sql` 会产生一条高风险的长度缩减和一条中风险的非空约束检查。
+
+JSON 在原有字段上增加 `findings[].risk_level` 和顶层 `risk_counts`，保留 `schema_version: 1` 和原有 `summary`。使用严格字段白名单的脚本需允许新增字段。报告按原语句和子句顺序输出。启用 `--fail-on-findings` 后，低风险和风险未知也会触发退出码 1。
+
 ## 支持范围
 
 v0.3.1 面向 MySQL 8.4 InnoDB 单库。`schema.sql` 放迁移前的 `CREATE TABLE` 定义，表名大小写与迁移文件保持一致。迁移文件使用 MySQL 默认的引号和反斜杠规则，以分号切分，`ALTER TABLE` 可以包含多个受支持的变更子句。

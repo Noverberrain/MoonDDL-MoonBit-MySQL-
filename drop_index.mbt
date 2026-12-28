@@ -94,5 +94,12 @@ fn check_drop_index(
       "。"
   }
   detail += "请核对外键依赖及替代索引，并用 EXPLAIN 比较关键查询的执行计划，防止性能下降。"
-  { ..location, rule: RemoveIndex, detail, }
+  let rule : FindingRule = if index.unique {
+    RemoveUniqueIndex
+  } else if !dependencies.is_empty() {
+    RemoveForeignKeyIndex
+  } else {
+    RemoveIndex
+  }
+  { ..location, rule, detail, }
 }
