@@ -1,12 +1,13 @@
 ///|
 fn usage() -> String {
-  "Usage: moon-ddl check --schema schema.sql --migration migration.sql [--format markdown|json] [--fail-on-findings]"
+  "Usage: moon-ddl check --schema schema.sql --migration migration.sql [--format markdown|json|html] [--fail-on-findings]"
 }
 
 ///|
 priv enum OutputFormat {
   Markdown
   JsonOutput
+  HtmlOutput
 }
 
 ///|
@@ -40,6 +41,7 @@ fn parse_check(args : ArrayView[String]) -> CheckOptions? {
       "--format" if format is None => {
         format = match args.get(index + 1) {
           Some("markdown") => Some(Markdown)
+          Some("html") => Some(HtmlOutput)
           Some("json") => Some(JsonOutput)
           _ => return None
         }
@@ -96,6 +98,15 @@ fn run(args : ArrayView[String]) -> Int32 {
           migration_path~,
         )
         (report.markdown, report.has_findings)
+      }
+      HtmlOutput => {
+        let report = @ddl.review_html_result(
+          schema,
+          migration,
+          schema_path~,
+          migration_path~,
+        )
+        (report.html, report.has_findings)
       }
       JsonOutput => {
         let report = @ddl.review_json_result(

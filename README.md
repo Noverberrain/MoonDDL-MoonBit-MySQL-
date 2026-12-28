@@ -80,6 +80,21 @@ moon-ddl check --schema schema.sql --migration migration.sql --fail-on-findings 
 
 门禁根据静态报告判定是否需要人工复核。出现「待核查」时，可以运行报告中的 SQL 确认历史数据。
 
+## 离线 HTML 风险报告（develop）
+
+在 develop 源码根目录用 PowerShell 7 执行以下命令。已发布的 v0.4.0 尚不包含此功能。
+
+```powershell
+moon run --target native cmd/moon-ddl -- check --schema examples/orders/schema.sql --migration examples/orders/combined-alter.sql --format html > report.html
+Start-Process ./report.html
+```
+
+报告是独立的 UTF-8 文件，无需联网。组合样例包含一项高风险和两项中风险。点击风险等级可筛选，输入规则编号、表名或字段名可进一步搜索。展开「预检 SQL」即可查看或复制查询。如果浏览器不允许复制，手动复制已选中的文本即可。打印会包含全部核查项和 SQL。
+
+报告包含文件路径、表名、字段名和生成的 SQL。对外分享前请核对内容，筛选只影响屏幕显示。禁用脚本后仍可阅读报告并展开 SQL。工具不会连接数据库或执行 SQL。
+
+库调用使用 `@ddl.review_html_result(schema, migration, schema_path~, migration_path~)`，返回 `html` 和 `has_findings`。默认输出仍为 Markdown。HTML 同样支持 `--fail-on-findings`，退出码为 1 时报告仍完整输出。
+
 ## JSON 报告
 
 CI 和脚本可以通过 `--format json` 获取结构化报告。显式指定 `--format markdown` 可生成默认的 Markdown 报告。

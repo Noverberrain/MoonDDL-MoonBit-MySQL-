@@ -8,6 +8,8 @@ import {
 // Values
 pub fn review(String, String, schema_path~ : String, migration_path~ : String) -> String raise ScanError
 
+pub fn review_html_result(String, String, schema_path~ : String, migration_path~ : String) -> HtmlReviewResult raise ScanError
+
 pub fn review_json_result(String, String, schema_path~ : String, migration_path~ : String) -> JsonReviewResult raise ScanError
 
 pub fn review_result(String, String, schema_path~ : String, migration_path~ : String) -> ReviewResult raise ScanError
@@ -18,6 +20,11 @@ pub(all) suberror ScanError {
 }
 
 // Types and methods
+pub struct HtmlReviewResult {
+  html : String
+  has_findings : Bool
+}
+
 pub struct JsonReviewResult {
   report : @json.Json
   has_findings : Bool

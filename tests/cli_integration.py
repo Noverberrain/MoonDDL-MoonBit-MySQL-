@@ -85,6 +85,41 @@ class CliIntegration(unittest.TestCase):
         self.assertEqual([f["risk_level"] for f in report["findings"]],
                          ["low", "high", "medium", "unknown"])
 
+    def test_html_matches_json_across_examples(self):
+        from html import escape
+
+        for migration in sorted((ROOT / "examples").glob("*/*.sql")):
+            if migration.name in ("schema.sql", "duplicates.sql"):
+                continue
+            with self.subTest(migration=migration):
+                args = ("check", "--schema", migration.with_name("schema.sql"), "--migration", migration)
+                result = self.run_cli(*args, "--format", "html", "--fail-on-findings")
+                self.assertEqual(result.returncode, 1)
+                self.assertTrue(result.stdout.startswith("<!doctype html>"))
+                self.assertTrue(result.stdout.rstrip().endswith("</html>"))
+                report = json.loads(self.run_cli(*args, "--format", "json").stdout)
+                self.assertEqual(result.stdout.count("<article "), len(report["findings"]))
+                for level, count in report["risk_counts"].items():
+                    self.assertEqual(result.stdout.count(f'data-risk="{level}"'), count)
+                for finding in report["findings"]:
+                    self.assertIn(finding["code"], result.stdout)
+                    self.assertIn(escape(finding["message"], quote=False), result.stdout)
+                    if finding["query"]:
+                        self.assertIn(escape(finding["query"], quote=False), result.stdout)
+
+    def test_html_exit_status(self):
+        clean = self.check_sql("", "--format", "html", "--fail-on-findings")
+        self.assertEqual(clean.returncode, 0)
+        self.assertIn("当前输入未发现", clean.stdout)
+        sql = "ALTER TABLE orders ADD INDEX (payment_no);"
+        self.assertEqual(self.check_sql(sql, "--format", "html").returncode, 0)
+        unknown = self.check_sql(sql, "--format", "html", "--fail-on-findings")
+        self.assertEqual(unknown.returncode, 1)
+        self.assertIn('data-risk="unknown"', unknown.stdout)
+        invalid = self.check_sql("ALTER TABLE orders ADD UNIQUE (", "--format", "html")
+        self.assertEqual(invalid.returncode, 2)
+        self.assertEqual(invalid.stdout, "")
+
     def test_gate_keeps_the_full_report(self):
         plain = self.run_cli("check", "--schema", SCHEMA, "--migration", MIGRATION)
         gated = self.run_cli(
