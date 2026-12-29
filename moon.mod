@@ -2,6 +2,8 @@ name = "Noverberrain/moon-ddl"
 
 version = "0.4.0"
 
+repository = "https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-"
+
 readme = "README.md"
 
 license = "Apache-2.0"

@@ -2,7 +2,11 @@
 
 MoonDDL 是一个用 MoonBit 编写的 MySQL 迁移预检 CLI。把迁移前的表结构和这次 PR 里的 SQL 交给它，就能得到一份 Markdown 报告，定位需要复核的变更，并提供可手动执行的只读查询。CLI 本身离线运行。
 
-[v0.3.1 参赛版本](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.3.1) 保留原有九项规则，复现参赛结果请使用该版本的源码和发行包。
+## 版本与验收
+
+**最终验收使用 [v0.4.0](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.4.0)**。请用 [v0.4.0 标签源码](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/tree/v0.4.0)、同版 Windows x64 发行包或 [Mooncakes 模块](https://mooncakes.io/docs/Noverberrain/moon-ddl) 复现。仓库根目录的 `MoonDDL-v0.4.0-最终验收说明.md` 列出了验收步骤、预期结果和校验值。
+
+[初审版本 v0.3.1](https://github.com/Noverberrain/MoonDDL-MoonBit-MySQL-/releases/tag/v0.3.1) 保留原申报书对应的九项检查。v0.4.0 保留全部九项，新增外键预检（DDL010）、删除索引预检（DDL011）和风险分级。报告支持 Markdown 和 JSON。
 
 ## 第三方署名
 
@@ -40,6 +44,34 @@ v0.4.0 支持十一项规则，新增外键预检、删除索引风险提示和�
 ```
 
 第一个样例报告 `DDL006`，提示检查旧列名的引用。第二个样例在同一行给出 `DDL007` 和 `DDL002`，分别提供超长记录和空值的计数查询。第三个样例报告 `DDL008`，核查整数越界。第四个样例报告 `DDL009`，区分越界和仅发生舍入的记录。工具只生成 SQL，实际计数需要在数据库中执行查询获得。
+
+### 从 Mooncakes 引用
+
+在独立的 MoonBit 项目根目录运行 `moon add Noverberrain/moon-ddl@0.4.0`。在调用方的 `moon.pkg` 中加入以下导入项。
+
+```moonbit
+import {
+  "Noverberrain/moon-ddl" @ddl,
+}
+```
+
+在同一包的 `.mbt` 文件中加入以下测试，执行 `moon test --target native`。示例使用内存中的 SQL 字符串，两个路径参数用于标注报告来源。
+
+```moonbit
+test "review primary key narrowing" {
+  let result = @ddl.review_result(
+    "CREATE TABLE t(id BIGINT PRIMARY KEY);",
+    "ALTER TABLE t MODIFY id INT;",
+    schema_path="schema.sql",
+    migration_path="migration.sql",
+  )
+  assert_true(result.has_findings)
+  assert_true(result.markdown.contains("DDL008"))
+  assert_true(result.markdown.contains("高风险"))
+}
+```
+
+只需要 Markdown 文本时可调用 `@ddl.review`。需要结构化结果时可调用 `@ddl.review_json_result`，读取 `report` 和 `has_findings`。
 
 ### 从源码运行
 
